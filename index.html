@@ -1,7 +1,7 @@
 <!DOCTYPE html>
 <html lang="ar" dir="rtl">
 <head>
-<!-- build 2026-11-27 10:20 -->
+<!-- build 2026-11-30 19:25 -->
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>إدارة العمليات</title>
@@ -13,6 +13,7 @@
   --bg: #f4f6f9; --card: #fff; --ink: #1c2430; --ink2: #5a6575; --muted: #8a94a3; --line: #e3e8ef;
   --pri: #0f6e8c; --pri-2: #e6f2f6; --pri-ink: #fff; --ok: #1e7b4f; --ok-bg: #e5f4ec;
   --warn: #a5560f; --warn-bg: #fcefe1; --bad: #b42323; --bad-bg: #fbe8e8; --bar: #2a8aab;
+  --sch: #2563a8; --sch-bg: #e4eefa;
   --r: 12px; --shadow: 0 1px 3px rgba(20,30,50,.08);
 }
 * { box-sizing: border-box; }
@@ -135,6 +136,27 @@ details.set > .in { padding: 0 14px 14px; }
 .sub-block { border: 1px solid var(--line); border-radius: 10px; padding: 10px 12px; margin-bottom: 10px; }
 .sub-block h4 { margin: 0 0 8px; font-size: 14px; display: flex; gap: 8px; align-items: center; justify-content: space-between; }
 .users td, .users th { white-space: nowrap; }
+
+/* Requests */
+.badge.sch { background: var(--sch-bg); color: var(--sch); }
+.badge.emg { background: var(--bad); color: #fff; }
+.badge.elv { background: #eef1f5; color: var(--ink2); }
+.badge.pend { background: var(--warn-bg); color: var(--warn); }
+.badge.muted { background: #eef1f5; color: var(--muted); }
+.req-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(340px, 1fr)); gap: 12px; }
+.req-card { background: var(--card); border-radius: var(--r); box-shadow: var(--shadow); padding: 12px 14px; border-inline-start: 5px solid color-mix(in srgb, var(--c) 60%, #fff); display: flex; flex-direction: column; gap: 4px; }
+.rq-top { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+.rq-when { margin-inline-start: auto; }
+.rq-name { font-weight: 700; font-size: 16px; }
+.rq-checks { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; margin-top: 4px; font-size: 13px; }
+.ck { padding: 2px 8px; border-radius: 6px; background: #eef1f5; }
+.ck.y { background: var(--ok-bg); color: var(--ok); font-weight: 600; }
+.ck.n { background: var(--bad-bg); color: var(--bad); font-weight: 600; }
+.rq-meta { margin-top: 4px; }
+.chk-list { display: flex; flex-wrap: wrap; gap: 8px; }
+.chk { display: flex; align-items: center; gap: 10px; border: 1px solid var(--line); border-radius: 10px; padding: 10px 14px; cursor: pointer; background: #fff; font-weight: 600; }
+.chk input { width: 22px; height: 22px; accent-color: var(--ok); }
+.chk.on { border-color: var(--ok); background: var(--ok-bg); color: var(--ok); }
 
 /* Specialty colours */
 .chip.spc { border-color: color-mix(in srgb, var(--c) 45%, #fff); }
@@ -289,6 +311,8 @@ function validateOp(op, settings2) {
   if (r.time && empty(op.time)) e.push("اختر الوقت");
   if (empty(op.patientName)) e.push("اكتب اسم المريض");
   if (r.mrn && empty(op.mrn)) e.push("اكتب الرقم الطبي");
+  if (r.age && empty(op.age)) e.push("اكتب السن");
+  if (!empty(op.age) && !validAge(op.age)) e.push("السن غير صحيح");
   if (r.specialtyId && empty(op.specialtyId)) e.push("اختر التخصص");
   if (r.consultant && empty(op.consultant)) e.push("اختر الاستشاري");
   if (r.anesthetist && empty(op.anesthetist)) e.push("اختر طبيب التخدير");
@@ -317,8 +341,10 @@ function validateOp(op, settings2) {
 function cleanOp(op, settings2) {
   const s = withDefaults(settings2);
   const o = { ...op };
+  delete o._kind;
   o.patientName = String(o.patientName || "").replace(/\s+/g, " ").trim();
   o.mrn = String(o.mrn || "").trim();
+  o.age = String(o.age ?? "").trim();
   o.diagnoses = uniqueTerms(o.diagnoses || []);
   const seen = /* @__PURE__ */ new Set(), procs = [], classes = [];
   (o.procedures || []).forEach((p, i) => {
@@ -362,6 +388,7 @@ function computeStats(ops) {
   const total = ops.length;
   const postponed = ops.filter((o) => o.status === "postponed").length;
   const done = ops.filter((o) => o.status === "done").length;
+  const scheduled = ops.filter((o) => o.status === "scheduled").length;
   const done_ = ops.filter((o) => o.status === "done");
   const byDay = count(ops, (o) => o.date).sort((a, b) => a[0].localeCompare(b[0]));
   const byMonth = count(ops, (o) => (o.date || "").slice(0, 7)).sort((a, b) => a[0].localeCompare(b[0]));
@@ -369,7 +396,9 @@ function computeStats(ops) {
     total,
     done,
     postponed,
-    postponeRate: total ? Math.round(postponed / total * 1e3) / 10 : 0,
+    scheduled,
+    // rate over cases that were decided (done or postponed), not still-scheduled ones
+    postponeRate: done + postponed ? Math.round(postponed / (done + postponed) * 1e3) / 10 : 0,
     waitingList: ops.filter((o) => o.waitingList).length,
     externalCompany: ops.filter((o) => o.externalCompany).length,
     days: byDay.length,
@@ -451,17 +480,157 @@ function toRow(o) {
     let v = o[k];
     if (Array.isArray(v)) v = v.join(" + ");
     if (k === "externalCompany" || k === "waitingList") v = v ? "نعم" : "لا";
-    if (k === "status") v = v === "done" ? "تمت" : v === "postponed" ? "تأجيل" : "";
+    if (k === "status") v = STATUS_LABEL[v] || "";
+    if (k === "requestType") v = v === "emergency" ? "طوارئ" : v === "elective" ? "غير طوارئ" : "";
     r[label] = v ?? "";
   }
   return r;
 }
-var REQUIRABLE_FIELDS, MAX_PROCEDURES, SPEC_COLORS, DEFAULT_SETTINGS, EXPORT_COLUMNS;
+function validAge(a) {
+  const n = Number(String(a).trim());
+  return String(a).trim() !== "" && Number.isFinite(n) && n >= 0 && n <= 130;
+}
+function localDateTime(date, time) {
+  if (!date || !time) return null;
+  const d = /* @__PURE__ */ new Date(`${date}T${time}:00`);
+  return Number.isNaN(d.getTime()) ? null : d;
+}
+function splitLocal(when) {
+  const d = new Date(when);
+  const z = (n) => String(n).padStart(2, "0");
+  return { date: todayISO(d), time: `${z(d.getHours())}:${z(d.getMinutes())}` };
+}
+function cleanRequest(r, settings2) {
+  const s = withDefaults(settings2);
+  const base = cleanOp({ ...r, status: "done" }, s);
+  const o = {
+    type: r.type === "emergency" ? "emergency" : "elective",
+    asap: r.type === "emergency" && !!r.asap,
+    date: r.date || "",
+    time: r.time || "",
+    expectedHours: String(r.expectedHours ?? "").trim(),
+    patientName: base.patientName,
+    age: base.age,
+    mrn: base.mrn,
+    specialtyId: base.specialtyId || "",
+    specialty: base.specialty,
+    consultant: base.consultant || "",
+    diagnoses: base.diagnoses,
+    procedures: base.procedures,
+    procClasses: base.procClasses,
+    categoryId: base.categoryId || "",
+    category: base.category,
+    room: base.room || "",
+    finance: base.finance || "",
+    contractEntity: base.contractEntity,
+    financeDone: !!r.financeDone,
+    anesthesiaReviewed: !!r.anesthesiaReviewed,
+    externalCompany: !!r.externalCompany,
+    company: base.company,
+    supplyType: base.supplyType,
+    notes: base.notes
+  };
+  if (o.asap) {
+    o.date = "";
+    o.time = "";
+  }
+  return o;
+}
+function validateRequest(r, settings2, now = Date.now(), keepWhen = null) {
+  const e = [];
+  const s = withDefaults(settings2);
+  const empty = (v) => Array.isArray(v) ? v.length === 0 : !String(v ?? "").trim();
+  if (r.type !== "emergency" && r.type !== "elective") e.push("اختر: طوارئ أم غير طوارئ");
+  if (!(r.type === "emergency" && r.asap)) {
+    const when = localDateTime(r.date, r.time);
+    if (!when) e.push("حدد يوم ووقت العملية");
+    else if (when.getTime() <= now && !(keepWhen && when.getTime() === new Date(keepWhen).getTime())) {
+      e.push("لا يمكن تحديد ميعاد بأثر رجعي — اختر وقتًا بعد الآن");
+    }
+  }
+  const h = Number(r.expectedHours);
+  if (empty(r.expectedHours)) e.push("اكتب عدد الساعات المتوقعة");
+  else if (!Number.isFinite(h) || h <= 0 || h > MAX_EXPECTED_HOURS) e.push("عدد الساعات المتوقعة غير صحيح");
+  if (empty(r.patientName)) e.push("اكتب اسم المريض");
+  if (empty(r.age)) e.push("اكتب السن");
+  else if (!validAge(r.age)) e.push("السن غير صحيح");
+  if (empty(r.mrn)) e.push("اكتب الرقم الطبي");
+  if (empty(r.specialtyId)) e.push("اختر التخصص");
+  if (empty(r.consultant)) e.push("اختر الاستشاري");
+  if (empty(r.diagnoses)) e.push("أضف تشخيصًا واحدًا على الأقل");
+  if (empty(r.procedures)) e.push("أضف عملية واحدة على الأقل");
+  if ((r.procedures || []).length > MAX_PROCEDURES) e.push(`الحد الأقصى ${MAX_PROCEDURES} عمليات في الحالة`);
+  if ((r.procedures || []).some((_, i) => empty(r.procClasses?.[i]))) e.push("اختر تصنيف كل عملية");
+  const cat2 = s.categories.find((c) => c.id === r.categoryId);
+  if (!cat2) e.push("اختر مكان العمليات");
+  else if (!cat2.rooms.includes(r.room)) e.push("اختر الغرفة");
+  if (empty(r.finance)) e.push("اختر نوع المعاملة المالية");
+  const fin = s.finance.find((f) => f.name === r.finance);
+  if (fin && fin.entities && empty(r.contractEntity)) e.push("اختر جهة التعاقد");
+  if (r.externalCompany && empty(r.company)) e.push("اكتب اسم الشركة");
+  return e;
+}
+function requestToOp(req, approverName = "") {
+  const { date, time } = splitLocal(req.scheduledAt);
+  return {
+    date,
+    time,
+    status: "scheduled",
+    patientName: req.patientName,
+    age: req.age || "",
+    mrn: req.mrn,
+    specialtyId: req.specialtyId,
+    specialty: req.specialty,
+    consultant: req.consultant || "",
+    anesthetist: "",
+    anesthesiaType: "",
+    diagnoses: req.diagnoses || [],
+    procedures: req.procedures || [],
+    procClasses: req.procClasses || [],
+    categoryId: req.categoryId,
+    category: req.category,
+    room: req.room,
+    finance: req.finance || "",
+    contractEntity: req.contractEntity || "",
+    externalCompany: !!req.externalCompany,
+    company: req.company || "",
+    supplyType: req.supplyType || "",
+    waitingList: false,
+    from: "",
+    to: "",
+    notes: req.notes || "",
+    postponeReason: "",
+    postponedBy: "",
+    requestId: req.id,
+    requestType: req.type,
+    requestedBy: req.createdBy || "",
+    requestedByName: req.createdByName || "",
+    expectedHours: req.expectedHours || "",
+    financeDone: !!req.financeDone,
+    anesthesiaReviewed: !!req.anesthesiaReviewed,
+    approvedByName: approverName
+  };
+}
+function sortRequests(list) {
+  const t = (r) => new Date(r.scheduledAt || 0).getTime();
+  return [...list].sort((a, b) => {
+    const pa = a.status === "pending" ? 0 : 1, pb = b.status === "pending" ? 0 : 1;
+    if (pa !== pb) return pa - pb;
+    if (pa === 0) {
+      const ea = a.type === "emergency" ? 0 : 1, eb = b.type === "emergency" ? 0 : 1;
+      if (ea !== eb) return ea - eb;
+      return t(a) - t(b);
+    }
+    return String(b.createdAt || "").localeCompare(String(a.createdAt || ""));
+  });
+}
+var REQUIRABLE_FIELDS, MAX_PROCEDURES, SPEC_COLORS, DEFAULT_SETTINGS, EXPORT_COLUMNS, STATUS_LABEL, REQ_STATUS_LABEL, MAX_EXPECTED_HOURS, ALL_PERMS, noPerms;
 var init_logic = __esm({
   "js/logic.js"() {
     REQUIRABLE_FIELDS = [
       ["time", "الوقت", true],
       ["mrn", "الرقم الطبي", true],
+      ["age", "السن", false],
       ["specialtyId", "التخصص", true],
       ["consultant", "الاستشاري", true],
       ["anesthetist", "طبيب التخدير", false],
@@ -539,6 +708,7 @@ var init_logic = __esm({
       ["date", "اليوم"],
       ["time", "الوقت"],
       ["patientName", "اسم المريض"],
+      ["age", "السن"],
       ["mrn", "الرقم الطبي"],
       ["specialty", "التخصص"],
       ["consultant", "الاستشاري"],
@@ -561,8 +731,16 @@ var init_logic = __esm({
       ["postponeReason", "سبب التأجيل"],
       ["postponedBy", "من قام بالتأجيل"],
       ["notes", "ملاحظات"],
+      ["requestType", "نوع الطلب"],
+      ["requestedByName", "مقدّم الطلب"],
+      ["expectedHours", "الساعات المتوقعة"],
       ["createdByName", "سجّلها"]
     ];
+    STATUS_LABEL = { done: "تمت", postponed: "تأجيل", scheduled: "مجدولة" };
+    REQ_STATUS_LABEL = { pending: "في انتظار الاعتماد", approved: "معتمد", rejected: "مرفوض", cancelled: "ملغي" };
+    MAX_EXPECTED_HOURS = 24;
+    ALL_PERMS = ["viewAll", "dashboard", "export", "consultants", "approve", "updateStatus", "deptManager"];
+    noPerms = () => Object.fromEntries(ALL_PERMS.map((p) => [p, false]));
   }
 });
 
@@ -594,7 +772,8 @@ async function createFirebaseApi() {
     query,
     where,
     writeBatch,
-    serverTimestamp
+    serverTimestamp,
+    Timestamp
   } = fsMod;
   const app2 = initializeApp(firebaseConfig);
   const auth = getAuth(app2);
@@ -618,6 +797,15 @@ async function createFirebaseApi() {
     }
   };
   let current2 = null;
+  const isAdmin3 = () => current2?.role === "admin";
+  const perm2 = (p) => isAdmin3() || !!current2?.perms?.[p];
+  const seesAllOps2 = () => perm2("viewAll") || perm2("approve") || perm2("updateStatus");
+  const iso = (v) => v?.toDate ? v.toDate().toISOString() : v || "";
+  const reqFromDoc = (d) => {
+    const x = d.data();
+    return { id: d.id, ...x, scheduledAt: iso(x.scheduledAt), createdAt: iso(x.createdAt), decidedAt: iso(x.decidedAt), cancelledAt: iso(x.cancelledAt) };
+  };
+  const retro = () => new Error("لا يمكن تحديد ميعاد بأثر رجعي");
   const firebaseApi = {
     mode: "firebase",
     needsSetup: wrap(async () => !(await getDoc(doc(db, "meta", "setup"))).exists()),
@@ -629,7 +817,7 @@ async function createFirebaseApi() {
         name,
         role: "admin",
         active: true,
-        perms: { viewAll: true, dashboard: true, export: true }
+        perms: { ...noPerms(), viewAll: true, dashboard: true, export: true }
       });
       b.set(doc(db, "meta", "setup"), { adminUid: cred.user.uid, at: serverTimestamp() });
       await b.commit();
@@ -684,7 +872,7 @@ async function createFirebaseApi() {
       await updateDoc(doc(db, "settings", "main"), { consultants: c });
     }),
     listOps: wrap(async ({ from, to } = {}) => {
-      const all = current2.role === "admin" || current2.perms?.viewAll;
+      const all = seesAllOps2();
       let q;
       if (all) {
         const c = [];
@@ -695,7 +883,7 @@ async function createFirebaseApi() {
         q = query(collection(db, "ops"), where("createdBy", "==", current2.uid));
       }
       const snap = await getDocs(q);
-      return snap.docs.map((d) => ({ id: d.id, ...d.data(), createdAt: d.data().createdAt?.toDate?.()?.toISOString() || "" })).filter((o) => (!from || o.date >= from) && (!to || o.date <= to));
+      return snap.docs.map((d) => ({ id: d.id, ...d.data(), createdAt: iso(d.data().createdAt), updatedAt: iso(d.data().updatedAt) })).filter((o) => (!from || o.date >= from) && (!to || o.date <= to));
     }),
     addOp: wrap(async (op) => {
       const rec = { ...op, createdBy: current2.uid, createdByName: current2.name, createdAt: serverTimestamp() };
@@ -703,20 +891,87 @@ async function createFirebaseApi() {
       return { ...rec, id: ref.id, createdAt: (/* @__PURE__ */ new Date()).toISOString() };
     }),
     updateOp: wrap(async (id, patch) => {
-      const { id: _i, createdAt, ...rest } = patch;
+      const { id: _i, createdAt, updatedAt, ...rest } = patch;
       await updateDoc(doc(db, "ops", id), { ...rest, updatedAt: serverTimestamp(), updatedByName: current2.name });
     }),
     deleteOp: wrap(async (id) => {
       await deleteDoc(doc(db, "ops", id));
     }),
+    // ----- requests -----
+    listRequests: wrap(async () => {
+      let q;
+      if (perm2("approve")) {
+        const since = Timestamp.fromDate(new Date(Date.now() - 60 * 864e5));
+        q = query(collection(db, "requests"), where("scheduledAt", ">=", since));
+      } else if (current2.role === "requester") {
+        q = query(collection(db, "requests"), where("specialtyId", "==", current2.deptId || "-"));
+      } else {
+        q = query(collection(db, "requests"), where("createdBy", "==", current2.uid));
+      }
+      return (await getDocs(q)).docs.map(reqFromDoc);
+    }),
+    addRequest: wrap(async (r) => {
+      const { date, time, ...rest } = r;
+      const asap = r.type === "emergency" && r.asap;
+      let scheduledAt;
+      if (asap) scheduledAt = serverTimestamp();
+      else {
+        const when = localDateTime(date, time);
+        if (!when || when <= /* @__PURE__ */ new Date()) throw retro();
+        scheduledAt = Timestamp.fromDate(when);
+      }
+      const rec = { ...rest, asap, scheduledAt, status: "pending", createdBy: current2.uid, createdByName: current2.name, createdAt: serverTimestamp() };
+      const ref = await addDoc(collection(db, "requests"), rec);
+      return { ...rec, id: ref.id };
+    }),
+    cancelRequest: wrap(async (id) => {
+      await updateDoc(doc(db, "requests", id), { status: "cancelled", cancelledAt: serverTimestamp() });
+    }),
+    updateRequest: wrap(async (id, patch) => {
+      const { date, time, id: _i, createdAt, createdBy, createdByName, scheduledAt: _s, ...rest } = patch;
+      const snap = await getDoc(doc(db, "requests", id));
+      const old = snap.data()?.scheduledAt?.toDate?.();
+      const upd = { ...rest, asap: false, editedByName: current2.name };
+      const when = localDateTime(date, time);
+      if (when && (!old || when.getTime() !== old.getTime())) {
+        if (when <= /* @__PURE__ */ new Date()) throw retro();
+        upd.scheduledAt = Timestamp.fromDate(when);
+      }
+      await updateDoc(doc(db, "requests", id), upd);
+    }),
+    approveRequest: wrap(async (req) => {
+      const snap = await getDoc(doc(db, "requests", req.id));
+      if (!snap.exists() || snap.data().status !== "pending") throw new Error("الطلب لم يعد في انتظار الاعتماد");
+      const fresh = reqFromDoc(snap);
+      const opRef = doc(collection(db, "ops"));
+      const b = writeBatch(db);
+      b.set(opRef, { ...requestToOp(fresh, current2.name), createdBy: current2.uid, createdByName: current2.name, createdAt: serverTimestamp() });
+      b.update(doc(db, "requests", req.id), { status: "approved", decidedBy: current2.uid, decidedByName: current2.name, decidedAt: serverTimestamp(), opId: opRef.id });
+      await b.commit();
+    }),
+    rejectRequest: wrap(async (id, reason) => {
+      await updateDoc(doc(db, "requests", id), { status: "rejected", rejectReason: reason, decidedBy: current2.uid, decidedByName: current2.name, decidedAt: serverTimestamp() });
+    }),
+    deleteRequest: wrap(async (id) => {
+      await deleteDoc(doc(db, "requests", id));
+    }),
+    // ----- users -----
     listUsers: wrap(async () => (await getDocs(collection(db, "users"))).docs.map((d) => ({ uid: d.id, ...d.data() }))),
-    createUser: wrap(async ({ username, password, name, role, perms }) => {
+    listDeptUsers: wrap(async () => (await getDocs(query(collection(db, "users"), where("deptId", "==", current2.deptId || "-")))).docs.map((d) => ({ uid: d.id, ...d.data() }))),
+    createUser: wrap(async ({ username, password, name, role, perms, deptId = "" }) => {
+      if (!isAdmin3()) {
+        role = "requester";
+        deptId = current2.deptId;
+        perms = noPerms();
+      }
+      perms = { ...noPerms(), ...perms };
+      if (role !== "requester") deptId = "";
       const sec = initializeApp(firebaseConfig, "sec-" + Date.now());
       try {
         const secAuth = getAuth(sec);
         const cred = await createUserWithEmailAndPassword(secAuth, usernameToEmail(username), password);
         await signOut(secAuth);
-        await setDoc(doc(db, "users", cred.user.uid), { username: username.trim().toLowerCase(), name, role, perms, active: true });
+        await setDoc(doc(db, "users", cred.user.uid), { username: username.trim().toLowerCase(), name, role, perms, deptId, active: true });
       } finally {
         await deleteApp(sec);
       }
@@ -764,13 +1019,14 @@ function seed() {
     name: "مدير النظام",
     role: "admin",
     active: true,
-    perms: { viewAll: true, dashboard: true, export: true }
+    perms: { ...noPerms(), viewAll: true, dashboard: true, export: true }
   }]);
   write("settings", structuredClone(DEFAULT_SETTINGS));
   write("ops", []);
   write("learned", []);
+  write("requests", []);
 }
-var K, read, write, uid, current, listeners, emit, need, strip, localApi;
+var K, read, write, uid, current, listeners, emit, deny, need, isAdmin, perm, canApprove, canUpdateStatus, isDeptManager, seesAllOps, strip, localApi;
 var init_data_local = __esm({
   "js/data-local.js"() {
     init_logic();
@@ -788,10 +1044,19 @@ var init_data_local = __esm({
     current = null;
     listeners = [];
     emit = () => listeners.forEach((cb) => cb(current));
+    deny = () => {
+      throw new Error("غير مسموح لك بهذا الإجراء");
+    };
     need = (admin) => {
       if (!current) throw new Error("غير مسجل الدخول");
       if (admin && current.role !== "admin") throw new Error("غير مسموح — للأدمن فقط");
     };
+    isAdmin = () => current?.role === "admin";
+    perm = (p) => isAdmin() || !!current?.perms?.[p];
+    canApprove = () => perm("approve");
+    canUpdateStatus = () => perm("updateStatus");
+    isDeptManager = () => current?.role === "requester" && !!current?.perms?.deptManager;
+    seesAllOps = () => perm("viewAll") || canApprove() || canUpdateStatus();
     strip = (u) => {
       const { password, ...rest } = u;
       return rest;
@@ -843,17 +1108,20 @@ var init_data_local = __esm({
       },
       async saveConsultants(c) {
         need();
-        if (current.role !== "admin" && !current.perms?.consultants) throw new Error("غير مسموح");
+        if (!perm("consultants")) deny();
         write("settings", { ...read("settings", {}), consultants: c });
       },
+      // ----- operations -----
       async listOps({ from, to } = {}) {
         need();
         const all = read("ops", []);
-        const mine = current.role === "admin" || current.perms?.viewAll ? all : all.filter((o) => o.createdBy === current.uid);
+        const mine = seesAllOps() ? all : all.filter((o) => o.createdBy === current.uid);
         return mine.filter((o) => (!from || o.date >= from) && (!to || o.date <= to));
       },
       async addOp(op) {
         need();
+        if (current.role === "requester") deny();
+        if (!["done", "postponed"].includes(op.status)) deny();
         const ops = read("ops", []);
         const rec = { ...op, id: uid(), createdBy: current.uid, createdByName: current.name, createdAt: (/* @__PURE__ */ new Date()).toISOString() };
         ops.push(rec);
@@ -861,10 +1129,16 @@ var init_data_local = __esm({
         return rec;
       },
       async updateOp(id, patch) {
-        need(true);
+        need();
         const ops = read("ops", []);
         const i = ops.findIndex((o) => o.id === id);
         if (i < 0) throw new Error("السجل غير موجود");
+        if (!isAdmin()) {
+          if (!(canUpdateStatus() && ops[i].status === "scheduled")) deny();
+          for (const k of ["createdBy", "createdByName", "createdAt", "requestId", "date", "patientName", "mrn"]) {
+            if (k in patch && JSON.stringify(patch[k]) !== JSON.stringify(ops[i][k])) deny();
+          }
+        }
         ops[i] = { ...ops[i], ...patch, updatedAt: (/* @__PURE__ */ new Date()).toISOString(), updatedByName: current.name };
         write("ops", ops);
       },
@@ -872,25 +1146,118 @@ var init_data_local = __esm({
         need(true);
         write("ops", read("ops", []).filter((o) => o.id !== id));
       },
+      // ----- requests -----
+      async listRequests() {
+        need();
+        const all = read("requests", []);
+        if (canApprove()) return all;
+        return all.filter((r) => r.createdBy === current.uid || current.role === "requester" && r.specialtyId === current.deptId);
+      },
+      async addRequest(r) {
+        need();
+        if (!(canApprove() || current.role === "requester" && r.specialtyId === current.deptId)) deny();
+        const now = /* @__PURE__ */ new Date();
+        const when = r.asap && r.type === "emergency" ? now : localDateTime(r.date, r.time);
+        if (!when || when <= now && !(r.asap && r.type === "emergency")) throw new Error("لا يمكن تحديد ميعاد بأثر رجعي");
+        const { date, time, ...rest } = r;
+        const rec = { ...rest, id: uid(), scheduledAt: when.toISOString(), status: "pending", createdBy: current.uid, createdByName: current.name, createdAt: now.toISOString() };
+        const all = read("requests", []);
+        all.push(rec);
+        write("requests", all);
+        return rec;
+      },
+      async cancelRequest(id) {
+        need();
+        const all = read("requests", []);
+        const r = all.find((x) => x.id === id);
+        if (!r || r.createdBy !== current.uid || r.status !== "pending") deny();
+        r.status = "cancelled";
+        r.cancelledAt = (/* @__PURE__ */ new Date()).toISOString();
+        write("requests", all);
+      },
+      async updateRequest(id, patch) {
+        need();
+        if (!canApprove()) deny();
+        const all = read("requests", []);
+        const r = all.find((x) => x.id === id);
+        if (!r || r.status !== "pending") deny();
+        const { date, time, ...rest } = patch;
+        let scheduledAt = r.scheduledAt;
+        if (date && time) {
+          const when = localDateTime(date, time);
+          if (when.toISOString() !== r.scheduledAt) {
+            if (when <= /* @__PURE__ */ new Date()) throw new Error("لا يمكن تحديد ميعاد بأثر رجعي");
+            scheduledAt = when.toISOString();
+          }
+        }
+        Object.assign(r, rest, { scheduledAt, editedByName: current.name });
+        write("requests", all);
+      },
+      async approveRequest(req) {
+        need();
+        if (!canApprove()) deny();
+        const all = read("requests", []);
+        const r = all.find((x) => x.id === req.id);
+        if (!r || r.status !== "pending") throw new Error("الطلب لم يعد في انتظار الاعتماد");
+        const ops = read("ops", []);
+        const op = { ...requestToOp(r, current.name), id: uid(), createdBy: current.uid, createdByName: current.name, createdAt: (/* @__PURE__ */ new Date()).toISOString() };
+        ops.push(op);
+        write("ops", ops);
+        Object.assign(r, { status: "approved", decidedBy: current.uid, decidedByName: current.name, decidedAt: (/* @__PURE__ */ new Date()).toISOString(), opId: op.id });
+        write("requests", all);
+      },
+      async rejectRequest(id, reason) {
+        need();
+        if (!canApprove()) deny();
+        const all = read("requests", []);
+        const r = all.find((x) => x.id === id);
+        if (!r || r.status !== "pending") throw new Error("الطلب لم يعد في انتظار الاعتماد");
+        Object.assign(r, { status: "rejected", rejectReason: reason, decidedBy: current.uid, decidedByName: current.name, decidedAt: (/* @__PURE__ */ new Date()).toISOString() });
+        write("requests", all);
+      },
+      async deleteRequest(id) {
+        need();
+        if (!canApprove()) deny();
+        write("requests", read("requests", []).filter((x) => x.id !== id));
+      },
+      // ----- users -----
       async listUsers() {
         need(true);
         return read("users", []).map(strip);
       },
-      async createUser({ username, password, name, role, perms }) {
-        need(true);
+      async listDeptUsers() {
+        need();
+        if (!isDeptManager()) deny();
+        return read("users", []).filter((u) => u.deptId === current.deptId).map(strip);
+      },
+      async createUser({ username, password, name, role, perms, deptId = "" }) {
+        need();
+        if (!isAdmin()) {
+          if (!isDeptManager()) deny();
+          role = "requester";
+          deptId = current.deptId;
+          perms = noPerms();
+        }
         const users = read("users", []);
         const un = username.trim().toLowerCase();
         if (users.some((u) => u.username === un)) throw new Error("اسم المستخدم موجود بالفعل");
-        users.push({ uid: uid(), username: un, password, name, role, perms, active: true });
+        users.push({ uid: uid(), username: un, password, name, role, perms: { ...noPerms(), ...perms }, deptId: role === "requester" ? deptId : "", active: true });
         write("users", users);
       },
       async updateUser(id, patch) {
-        need(true);
-        if (id === current.uid && (patch.role && patch.role !== "admin" || patch.active === false)) throw new Error("لا يمكنك إيقاف أو تخفيض حسابك أنت");
+        need();
         const users = read("users", []);
-        Object.assign(users.find((u) => u.uid === id), patch);
+        const u = users.find((x) => x.uid === id);
+        if (!isAdmin()) {
+          const ok = isDeptManager() && u.role === "requester" && u.deptId === current.deptId && id !== current.uid && Object.keys(patch).every((k) => k === "active");
+          if (!ok) deny();
+        } else if (id === current.uid && (patch.role && patch.role !== "admin" || patch.active === false)) {
+          throw new Error("لا يمكنك إيقاف أو تخفيض حسابك أنت");
+        }
+        Object.assign(u, patch);
         write("users", users);
       },
+      // ----- learned terms -----
       async listLearned() {
         need();
         return read("learned", []);
@@ -957,7 +1324,17 @@ var fmtDate = (d) => {
 };
 var opt = (v, label, sel) => `<option value="${esc(v)}"${sel ? " selected" : ""}>${esc(label ?? v)}</option>`;
 var can = (p) => user && (user.role === "admin" || !!user.perms?.[p]);
-var isAdmin = () => user?.role === "admin";
+var isAdmin2 = () => user?.role === "admin";
+var isRequester = () => user?.role === "requester";
+var isDeptManager2 = () => isRequester() && !!user?.perms?.deptManager;
+var canApprove2 = () => isAdmin2() || !isRequester() && !!user?.perms?.approve;
+var canUpdateStatus2 = () => isAdmin2() || !isRequester() && !!user?.perms?.updateStatus;
+var fmtDT = (iso) => {
+  if (!iso) return "";
+  const { date, time } = splitLocal(iso);
+  return `${fmtDate(date)} ${time}`;
+};
+var specName = (id) => settings.specialties.find((x) => x.id === id)?.name || "";
 var api;
 var user = null;
 var settings = withDefaults(null);
@@ -965,9 +1342,17 @@ var learned = [];
 var view = "entry";
 var form;
 var editingId = null;
+var editingOrig = null;
 var formErrors = [];
 var saving = false;
 var focusTag = null;
+var forms = { op: null, req: null };
+var editingReqId = null;
+var editingReqOrig = null;
+var requestsCache = [];
+var reqFilter = "pending";
+var pendingCount = 0;
+var deptUsersCache = [];
 var tagDraft = { diagnoses: "", procedures: "" };
 var listF = { from: monthStart(), to: todayISO(), specialtyId: "", categoryId: "", status: "", finance: "", procClass: "", q: "" };
 var listOps = [];
@@ -980,6 +1365,7 @@ function blankForm(keep = {}) {
     tagDraft.procedures = "";
   }
   return {
+    _kind: "op",
     date: keep.date || todayISO(),
     time: nowTime(),
     patientName: "",
@@ -1008,6 +1394,39 @@ function blankForm(keep = {}) {
   };
 }
 form = blankForm();
+forms.op = form;
+function blankReq() {
+  if (typeof tagDraft !== "undefined") {
+    tagDraft.diagnoses = "";
+    tagDraft.procedures = "";
+  }
+  return {
+    _kind: "req",
+    type: "elective",
+    asap: false,
+    date: todayISO(),
+    time: "",
+    expectedHours: "",
+    patientName: "",
+    age: "",
+    mrn: "",
+    specialtyId: isRequester() ? user.deptId || "" : "",
+    consultant: "",
+    diagnoses: [],
+    procedures: [],
+    procClasses: [],
+    categoryId: "",
+    room: "",
+    finance: "",
+    contractEntity: "",
+    financeDone: false,
+    anesthesiaReviewed: false,
+    externalCompany: false,
+    company: "",
+    supplyType: "",
+    notes: ""
+  };
+}
 (async function boot() {
   try {
     api = await loadApi();
@@ -1023,8 +1442,15 @@ form = blankForm();
     } catch (e) {
       toast(e.message, true);
     }
-    if (view === "settings" && !isAdmin()) view = "entry";
+    forms.req = null;
+    editingReqId = null;
+    editingId = null;
+    editingOrig = null;
+    form = forms.op = blankForm();
+    const keys = tabs().map((t) => t[0]);
+    if (!keys.includes(view)) view = keys[0];
     renderShell();
+    refreshPending();
   });
 })();
 async function renderLogin(err) {
@@ -1069,9 +1495,16 @@ async function renderLogin(err) {
   });
 }
 function tabs() {
-  const t = [["entry", editingId ? "تعديل عملية" : "تسجيل عملية"], ["list", "القائمة"], ["daily", "لستة اليوم"]];
+  if (isRequester()) {
+    const r = [["req", "طلب عملية"], ["reqlist", "طلبات القسم"]];
+    if (isDeptManager2()) r.push(["deptusers", "مستخدمي القسم"]);
+    return r;
+  }
+  const t = [["entry", editingId ? editingOrig?.status === "scheduled" ? "تسجيل التنفيذ" : "تعديل عملية" : "تسجيل عملية"], ["list", "القائمة"], ["daily", "لستة اليوم"]];
+  if (canApprove2()) t.push(["requests", `طلبات العمليات${pendingCount ? ` (${pendingCount})` : ""}`]);
+  if (view === "req") t.push(["req", editingReqId ? "تعديل طلب" : "طلب جديد"]);
   if (can("dashboard")) t.push(["dash", "الإحصائيات"]);
-  if (isAdmin()) t.push(["settings", "الإعدادات"]);
+  if (isAdmin2()) t.push(["settings", "الإعدادات"]);
   else if (user?.perms?.consultants) t.push(["consultants", "الاستشاريين"]);
   return t;
 }
@@ -1081,7 +1514,7 @@ function renderShell() {
   <header class="top">
     <div class="top-row">
       <h1>إدارة العمليات <span class="sub" style="color:#cfe6ee">${esc(settings.hospitalName)}</span></h1>
-      <span class="who">${esc(user.name)}${isAdmin() ? " (أدمن)" : ""}</span>
+      <span class="who">${esc(user.name)}${isAdmin2() ? " (أدمن)" : isRequester() ? ` (${esc(specName(user.deptId))})` : ""}</span>
       <button class="ghost" data-act="pwd">كلمة المرور</button>
       <button class="ghost" data-act="logout">خروج</button>
     </div>
@@ -1093,12 +1526,37 @@ function renderShell() {
 function renderTabs() {
   $("#tabs").innerHTML = tabs().map(([k, l]) => `<button data-go="${k}" class="${view === k ? "on" : ""}">${l}</button>`).join("");
 }
+async function refreshPending() {
+  if (!canApprove2()) return;
+  try {
+    requestsCache = await api.listRequests();
+    pendingCount = requestsCache.filter((r) => r.status === "pending").length;
+    renderTabs();
+  } catch {
+  }
+}
 async function go(v) {
+  if (form?._kind === "op") forms.op = form;
+  if (form?._kind === "req") forms.req = form;
   if (v !== "entry" && editingId) {
     editingId = null;
-    form = blankForm();
-    formErrors = [];
+    editingOrig = null;
+    forms.op = blankForm();
   }
+  if (v !== "req" && editingReqId) {
+    editingReqId = null;
+    editingReqOrig = null;
+    forms.req = null;
+  }
+  if (v !== view) {
+    formErrors = [];
+    tagDraft.diagnoses = "";
+    tagDraft.procedures = "";
+  }
+  if (v === "entry") form = forms.op || (forms.op = blankForm());
+  if (v === "req") form = forms.req || (forms.req = blankReq());
+  if (v === "reqlist" && view !== "reqlist") reqFilter = "all";
+  if (v === "requests" && view !== "requests") reqFilter = "pending";
   view = v;
   renderTabs();
   const el = $("#view");
@@ -1116,7 +1574,15 @@ async function go(v) {
     el.innerHTML = '<div class="loading">جاري التحميل…</div>';
     await renderDash();
   } else if (v === "settings") renderSettings();
-  else if (v === "consultants") {
+  else if (v === "req") renderEntry();
+  else if (v === "requests" || v === "reqlist") {
+    el.innerHTML = '<div class="loading">جاري التحميل…</div>';
+    await loadRequests();
+    renderRequests();
+  } else if (v === "deptusers") {
+    el.innerHTML = '<div class="loading">جاري التحميل…</div>';
+    await renderDeptUsers();
+  } else if (v === "consultants") {
     el.innerHTML = '<div class="loading">جاري التحميل…</div>';
     try {
       settings = await api.getSettings();
@@ -1129,7 +1595,8 @@ async function go(v) {
 }
 var spec = () => settings.specialties.find((s) => s.id === form.specialtyId);
 var cat = () => settings.categories.find((c) => c.id === form.categoryId);
-var rq = (k) => settings.required?.[k] ? "req" : "";
+var REQ_REQUIRED = /* @__PURE__ */ new Set(["time", "mrn", "age", "specialtyId", "consultant", "diagnoses", "procedures", "procClass", "categoryId", "room", "finance", "contractEntity", "company"]);
+var rq = (k) => view === "req" ? REQ_REQUIRED.has(k) ? "req" : "" : settings.required?.[k] ? "req" : "";
 var finObj = () => settings.finance.find((f) => f.name === form.finance);
 function chips(field, options, extraCls = () => "") {
   return `<div class="chips">${options.map(([v, label]) => {
@@ -1163,16 +1630,24 @@ function termPool(key) {
   return [...settings[key][form.specialtyId] || [], ...learned.filter((l) => l.type === type && l.specialtyId === form.specialtyId).map((l) => l.text)];
 }
 function renderEntry() {
+  if (view === "req") return renderReqForm();
   const s = spec(), c = cat(), f = finObj();
-  if (formErrors.length) formErrors = validateOp(cleanOp(form, settings), settings);
+  const completing = editingOrig?.status === "scheduled";
+  const lock = completing && !isAdmin2() ? "readonly" : "";
+  if (formErrors.length) {
+    formErrors = validateOp(cleanOp(form, settings), settings);
+    if (form.status === "scheduled" && isAdmin2()) formErrors = formErrors.filter((m) => m !== "حدد: تمت أم تأجيل");
+  }
   $("#view").innerHTML = `
-  ${editingId ? `<div class="card" style="background:var(--warn-bg)"><b>تعديل سجل:</b> ${esc(form.patientName)} — ${fmtDate(form.date)}</div>` : ""}
+  ${editingId ? `<div class="card" style="background:var(--warn-bg)"><b>${completing ? "تسجيل تنفيذ عملية مجدولة" : "تعديل سجل"}:</b> ${esc(form.patientName)} — ${fmtDate(form.date)} ${esc(form.time)}
+    ${completing ? `<div class="hint">اختر "تمت" أو "تأجيل" وكمّل باقي البيانات.${editingOrig.requestedByName ? ` — مقدّم الطلب: ${esc(editingOrig.requestedByName)}` : ""}</div>` : ""}</div>` : ""}
   ${formErrors.length ? `<div class="errors"><b>استكمل البيانات التالية:</b><ul>${formErrors.map((e) => `<li>${esc(e)}</li>`).join("")}</ul></div>` : ""}
   <div class="card"><h3>المريض</h3><div class="grid">
-    <div class="field"><label class="req">اليوم</label><input type="date" data-field="date" value="${esc(form.date)}"></div>
+    <div class="field"><label class="req">اليوم</label><input type="date" data-field="date" value="${esc(form.date)}" ${lock}></div>
     <div class="field"><label class="${rq("time")}">الوقت</label><input type="time" data-field="time" value="${esc(form.time)}"></div>
-    <div class="field"><label class="req">اسم المريض</label><input type="text" data-field="patientName" value="${esc(form.patientName)}"></div>
-    <div class="field"><label class="${rq("mrn")}">الرقم الطبي</label><input type="text" inputmode="numeric" data-field="mrn" value="${esc(form.mrn)}"></div>
+    <div class="field"><label class="req">اسم المريض</label><input type="text" data-field="patientName" value="${esc(form.patientName)}" ${lock}></div>
+    <div class="field"><label class="${rq("age")}">السن</label><input type="text" inputmode="numeric" data-field="age" value="${esc(form.age)}"></div>
+    <div class="field"><label class="${rq("mrn")}">الرقم الطبي</label><input type="text" inputmode="numeric" data-field="mrn" value="${esc(form.mrn)}" ${lock}></div>
   </div></div>
 
   <div class="card"><h3>التخصص والفريق</h3>
@@ -1223,7 +1698,7 @@ function renderEntry() {
   </div>
 
   <div class="save-bar">
-    <button class="btn" data-act="save" ${saving ? "disabled" : ""}>${editingId ? "حفظ التعديل" : "حفظ العملية"}</button>
+    <button class="btn" data-act="save" ${saving ? "disabled" : ""}>${completing ? "حفظ التنفيذ" : editingId ? "حفظ التعديل" : "حفظ العملية"}</button>
     ${editingId ? '<button class="btn sec" data-act="cancel-edit">إلغاء</button>' : '<button class="btn sec" data-act="clear" style="flex:0 0 auto">مسح الخانات</button>'}
   </div>`;
   const v = $("#view");
@@ -1238,7 +1713,8 @@ function renderEntry() {
 }
 function setChip(field, raw) {
   let v = raw;
-  if (field === "externalCompany" || field === "waitingList") v = raw === "true";
+  if (["externalCompany", "waitingList", "asap"].includes(field)) v = raw === "true";
+  if (field === "type" && raw !== "emergency") form.asap = false;
   const prev = form[field];
   if (field === "supplyType" && prev === v) v = "";
   form[field] = v;
@@ -1305,10 +1781,12 @@ function flushPendingTags() {
   }
 }
 async function saveForm() {
+  if (view === "req") return saveReq();
   if (saving) return;
   flushPendingTags();
   const clean = cleanOp(form, settings);
   formErrors = validateOp(clean, settings);
+  if (clean.status === "scheduled" && isAdmin2() && editingOrig?.status === "scheduled") formErrors = formErrors.filter((m) => m !== "حدد: تمت أم تأجيل");
   if (formErrors.length) {
     renderEntry();
     window.scrollTo({ top: 0, behavior: "smooth" });
@@ -1327,8 +1805,9 @@ async function saveForm() {
     const wasEdit = !!editingId;
     toast(wasEdit ? "تم حفظ التعديل" : `تم حفظ عملية ${clean.patientName}`);
     editingId = null;
+    editingOrig = null;
     formErrors = [];
-    form = blankForm({ date: clean.date });
+    form = forms.op = blankForm({ date: clean.date });
     saving = false;
     if (wasEdit) return go("list");
     renderTabs();
@@ -1351,7 +1830,7 @@ async function loadList() {
 function filteredList() {
   return filterOps(listOps, listF);
 }
-var badge = (o) => o.status === "done" ? '<span class="badge ok">تمت</span>' : '<span class="badge bad">تأجيل</span>';
+var badge = (o) => o.status === "done" ? '<span class="badge ok">تمت</span>' : o.status === "scheduled" ? '<span class="badge sch">مجدولة</span>' : '<span class="badge bad">تأجيل</span>';
 function renderList() {
   const rows = filteredList();
   const st = computeStats(rows);
@@ -1364,13 +1843,13 @@ function renderList() {
       <div class="field"><label>التخصص</label><select data-lf="specialtyId">${opt("", "الكل")}${settings.specialties.map((s) => opt(s.id, s.name, s.id === listF.specialtyId)).join("")}</select></div>
       ${consultants.length ? `<div class="field"><label>الاستشاري</label><select data-lf="consultant">${opt("", "الكل")}${consultants.map((c) => opt(c, c, c === listF.consultant)).join("")}</select></div>` : ""}
       <div class="field"><label>العمليات</label><select data-lf="categoryId">${opt("", "الكل")}${settings.categories.map((c) => opt(c.id, c.name, c.id === listF.categoryId)).join("")}</select></div>
-      <div class="field"><label>الحالة</label><select data-lf="status">${opt("", "الكل")}${opt("done", "تمت", listF.status === "done")}${opt("postponed", "تأجيل", listF.status === "postponed")}</select></div>
+      <div class="field"><label>الحالة</label><select data-lf="status">${opt("", "الكل")}${opt("done", "تمت", listF.status === "done")}${opt("postponed", "تأجيل", listF.status === "postponed")}${opt("scheduled", "مجدولة", listF.status === "scheduled")}</select></div>
       <div class="field"><label>التصنيف</label><select data-lf="procClass">${opt("", "الكل")}${settings.procClasses.map((c) => opt(c, c, c === listF.procClass)).join("")}</select></div>
       <div class="field"><label>المعاملة</label><select data-lf="finance">${opt("", "الكل")}${settings.finance.map((f) => opt(f.name, f.name, f.name === listF.finance)).join("")}</select></div>
       <div class="field"><label>بحث</label><input type="search" data-lf="q" value="${esc(listF.q)}" placeholder="اسم / رقم طبي / عملية"></div>
     </div>
     <div class="actions" style="margin-top:12px;justify-content:space-between">
-      <span><b>${st.total}</b> سجل — تمت ${st.done} — تأجيل ${st.postponed}</span>
+      <span><b>${st.total}</b> سجل — تمت ${st.done} — تأجيل ${st.postponed}${st.scheduled ? ` — مجدولة ${st.scheduled}` : ""}</span>
       ${can("export") ? `<span class="actions"><button class="btn sec sm" data-act="xlsx">تصدير Excel</button><button class="btn sec sm" data-act="pdf">PDF / طباعة</button></span>` : ""}
     </div>
   </div>
@@ -1398,11 +1877,15 @@ function opDetails(o) {
   const row = toRow(o);
   return `<div class="details"><h3 style="margin-top:0">${esc(o.patientName)}</h3><dl>
     ${Object.entries(row).filter(([, v]) => v !== "").map(([k, v]) => `<dt>${esc(k)}</dt><dd>${esc(v)}</dd>`).join("")}
+    ${o.requestId ? `<dt>المعاملة المالية مستوفاة</dt><dd>${o.financeDone ? "✓ نعم" : "✗ لا"}</dd><dt>تم العرض على التخدير</dt><dd>${o.anesthesiaReviewed ? "✓ نعم" : "✗ لا"}</dd>` : ""}
+    ${o.approvedByName ? `<dt>اعتمدها</dt><dd>${esc(o.approvedByName)}</dd>` : ""}
     ${o.updatedByName ? `<dt>آخر تعديل</dt><dd>${esc(o.updatedByName)}</dd>` : ""}
   </dl>
-  ${isAdmin() ? `<div class="actions" style="margin-top:16px">
-    <button class="btn" data-edit="${o.id}">تعديل</button>
-    <button class="btn danger" data-del="${o.id}">حذف</button></div>` : '<p class="hint" style="margin-top:14px">التعديل والحذف للأدمن فقط.</p>'}</div>`;
+  <div class="actions" style="margin-top:16px">
+    ${o.status === "scheduled" && canUpdateStatus2() ? `<button class="btn" data-complete="${o.id}">تسجيل التنفيذ (تمت / تأجيل)</button>` : ""}
+    ${isAdmin2() ? `<button class="btn sec" data-edit="${o.id}">تعديل</button><button class="btn danger" data-del="${o.id}">حذف</button>` : ""}
+  </div>
+  ${!isAdmin2() ? '<p class="hint" style="margin-top:14px">التعديل والحذف للأدمن فقط.</p>' : ""}</div>`;
 }
 var xlsxLoading;
 function loadXLSX() {
@@ -1481,7 +1964,7 @@ async function renderDaily() {
   if (rest.length) groups.push({ title: "أخرى", ops: rest });
   const st = computeStats(ops);
   const table = (g) => `<table><thead><tr><th>م</th><th>الوقت</th><th>اسم المريض</th><th>الرقم الطبي</th><th>التخصص</th><th>الاستشاري</th><th>التشخيص</th><th>العملية</th><th>التخدير</th><th>المعاملة</th><th>الحالة</th></tr></thead>
-    <tbody>${g.ops.map((o, i) => `<tr data-open="${o.id}"><td>${i + 1}</td><td>${esc(o.time)}</td><td>${esc(o.patientName)}</td><td>${esc(o.mrn)}</td><td>${esc(o.specialty)}</td><td>${esc(o.consultant)}</td><td>${esc((o.diagnoses || []).join("، "))}</td><td>${esc(procText(o, "، "))}</td><td>${esc(o.anesthesiaType)}</td><td>${esc(o.finance)}</td><td>${o.status === "done" ? "تمت" : "تأجيل" + (o.postponeReason ? " — " + esc(o.postponeReason) : "") + (o.postponedBy ? " (" + esc(o.postponedBy) + ")" : "")}</td></tr>`).join("")}</tbody></table>`;
+    <tbody>${g.ops.map((o, i) => `<tr data-open="${o.id}"><td>${i + 1}</td><td>${esc(o.time)}</td><td>${esc(o.patientName)}</td><td>${esc(o.mrn)}</td><td>${esc(o.specialty)}</td><td>${esc(o.consultant)}</td><td>${esc((o.diagnoses || []).join("، "))}</td><td>${esc(procText(o, "، "))}</td><td>${esc(o.anesthesiaType)}</td><td>${esc(o.finance)}</td><td>${o.status === "postponed" ? "تأجيل" + (o.postponeReason ? " — " + esc(o.postponeReason) : "") + (o.postponedBy ? " (" + esc(o.postponedBy) + ")" : "") : esc(STATUS_LABEL[o.status] || "")}</td></tr>`).join("")}</tbody></table>`;
   const summary = `العدد: ${st.total} — تمت: ${st.done} — تأجيل: ${st.postponed}`;
   $("#view").innerHTML = `
   <div class="card actions" style="justify-content:space-between">
@@ -1500,9 +1983,9 @@ async function renderDaily() {
     dailySpec = e.target.value;
     renderDaily();
   };
-  const specName = settings.specialties.find((x) => x.id === dailySpec)?.name;
+  const specName2 = settings.specialties.find((x) => x.id === dailySpec)?.name;
   renderDaily.print = () => {
-    $("#print").innerHTML = `<h2>لستة العمليات اليومية — ${esc(settings.hospitalName)}</h2><div class="meta">${fmtDate(dailyDate)}${specName ? ` — قسم ${esc(specName)}` : ""} — ${summary}</div>
+    $("#print").innerHTML = `<h2>لستة العمليات اليومية — ${esc(settings.hospitalName)}</h2><div class="meta">${fmtDate(dailyDate)}${specName2 ? ` — قسم ${esc(specName2)}` : ""} — ${summary}</div>
       ${groups.map((g) => `<h3>${esc(g.title)}</h3>${table(g)}`).join("")}
       ${sigHtml(dailySpec)}`;
     setTimeout(() => window.print(), 50);
@@ -1583,6 +2066,7 @@ async function renderDash() {
     <div class="kpi"><div class="v" style="color:var(--ok)">${st.done}</div><div class="k">تمت</div></div>
     <div class="kpi"><div class="v" style="color:var(--warn)">${st.postponed}</div><div class="k">تأجيل</div></div>
     <div class="kpi"><div class="v">${st.postponeRate}%</div><div class="k">نسبة التأجيل</div></div>
+    ${st.scheduled ? `<div class="kpi"><div class="v" style="color:var(--sch)">${st.scheduled}</div><div class="k">مجدولة (لم تُسجَّل بعد)</div></div>` : ""}
     <div class="kpi"><div class="v">${st.days ? Math.round(st.done / st.days * 10) / 10 : 0}</div><div class="k">متوسط العمليات / يوم عمل</div></div>
     <div class="kpi"><div class="v">${st.waitingList}</div><div class="k">قوائم انتظار</div></div>
     <div class="kpi"><div class="v">${st.externalCompany}</div><div class="k">بشركة خارجية</div></div>
@@ -1723,26 +2207,228 @@ async function renderUsers() {
     return;
   }
   box.innerHTML = `
-  <div class="table-wrap"><table class="users"><thead><tr><th>الاسم</th><th>المستخدم</th><th>الدور</th><th>يرى كل السجلات</th><th>الإحصائيات</th><th>التصدير</th><th>إدارة الاستشاريين</th><th>نشط</th></tr></thead>
+  <div class="table-wrap"><table class="users"><thead><tr><th>الاسم</th><th>المستخدم</th><th>الدور</th><th>القسم</th>${PERM_LIST.map(([, l]) => `<th>${l}</th>`).join("")}<th>نشط</th></tr></thead>
   <tbody>${usersCache.map((u) => `<tr style="cursor:default">
     <td>${esc(u.name)}</td><td dir="ltr" style="text-align:end">${esc(u.username)}</td>
-    <td><select data-urole="${u.uid}">${opt("user", "مستخدم", u.role === "user")}${opt("admin", "أدمن", u.role === "admin")}</select></td>
-    ${["viewAll", "dashboard", "export", "consultants"].map((p) => `<td><input type="checkbox" data-uperm="${u.uid}" data-p="${p}" ${u.role === "admin" || u.perms?.[p] ? "checked" : ""} ${u.role === "admin" ? "disabled" : ""}></td>`).join("")}
+    <td><select data-urole="${u.uid}">${ROLE_OPTS(u.role)}</select></td>
+    <td>${u.role === "requester" ? `<select data-udept="${u.uid}">${opt("", "— اختر —", !u.deptId)}${settings.specialties.map((x) => opt(x.id, x.name, x.id === u.deptId)).join("")}</select>` : '<span class="sub">—</span>'}</td>
+    ${PERM_LIST.map(([p]) => {
+    const applies = u.role === "admin" ? false : u.role === "requester" ? p === "deptManager" : p !== "deptManager";
+    return `<td><input type="checkbox" data-uperm="${u.uid}" data-p="${p}" ${u.role === "admin" || applies && u.perms?.[p] ? "checked" : ""} ${applies ? "" : "disabled"}></td>`;
+  }).join("")}
     <td><input type="checkbox" data-uactive="${u.uid}" ${u.active ? "checked" : ""}></td></tr>`).join("")}</tbody></table></div>
+  <p class="hint"><b>مقدّم طلبات:</b> يدخل على صفحة طلب العمليات لقسمه فقط. <b>مسؤول قسم:</b> مقدّم طلبات يقدر كمان يضيف ويوقف حسابات مقدّمي الطلبات في قسمه. <b>الاعتماد:</b> يعتمد أو يرفض الطلبات. <b>تحديث الحالة:</b> يسجّل تنفيذ العمليات المجدولة (تمت / تأجيل).</p>
   <p class="hint">المستخدم العادي يضيف عمليات فقط ولا يعدّل ولا يحذف. لا يمكن تغيير كلمة مرور مستخدم آخر — كل مستخدم يغيّر كلمته من زر "كلمة المرور"، ولو نسيها: أوقف الحساب وأنشئ له اسم مستخدم جديد.</p>
   <h4 style="margin:16px 0 8px">إضافة مستخدم</h4>
   <form id="user-add" class="grid">
     <div class="field"><label>الاسم</label><input type="text" name="name" required></div>
     <div class="field"><label>اسم المستخدم</label><input type="text" name="username" required autocapitalize="off"></div>
     <div class="field"><label>كلمة المرور</label><input type="text" name="password" required minlength="6"></div>
-    <div class="field"><label>الدور</label><select name="role">${opt("user", "مستخدم")}${opt("admin", "أدمن")}</select></div>
+    <div class="field"><label>الدور</label><select name="role">${ROLE_OPTS("user")}</select></div>
+    <div class="field"><label>القسم (لمقدّم الطلبات)</label><select name="deptId">${opt("", "—")}${settings.specialties.map((x) => opt(x.id, x.name)).join("")}</select></div>
     <div class="field"><label>الصلاحيات</label>
-      <label><input type="checkbox" name="viewAll"> يرى كل السجلات</label>
-      <label><input type="checkbox" name="dashboard"> الإحصائيات</label>
-      <label><input type="checkbox" name="export"> التصدير</label>
-      <label><input type="checkbox" name="consultants"> إدارة الاستشاريين</label></div>
+      ${PERM_LIST.map(([p, l]) => `<label><input type="checkbox" name="${p}"> ${l}</label>`).join("")}</div>
     <div class="field" style="justify-content:end"><button class="btn">إضافة المستخدم</button></div>
   </form>`;
+}
+var PERM_LIST = [
+  ["viewAll", "يرى كل السجلات"],
+  ["dashboard", "الإحصائيات"],
+  ["export", "التصدير"],
+  ["consultants", "إدارة الاستشاريين"],
+  ["approve", "الاعتماد"],
+  ["updateStatus", "تحديث الحالة"],
+  ["deptManager", "مسؤول قسم"]
+];
+var ROLE_OPTS = (r) => opt("user", "مستخدم", r === "user") + opt("requester", "مقدّم طلبات", r === "requester") + opt("admin", "أدمن", r === "admin");
+function renderReqForm() {
+  const s = spec(), c = cat(), f = finObj();
+  if (formErrors.length) formErrors = validateRequest(cleanRequest(form, settings), settings, Date.now(), editingReqOrig?.scheduledAt);
+  const emergency = form.type === "emergency";
+  const chk = (k, label) => `<label class="chk ${form[k] ? "on" : ""}"><input type="checkbox" data-chk="${k}" ${form[k] ? "checked" : ""}><span>${label}</span></label>`;
+  $("#view").innerHTML = `
+  ${editingReqId ? `<div class="card" style="background:var(--warn-bg)"><b>تعديل طلب:</b> ${esc(form.patientName)} — قدّمه ${esc(editingReqOrig.createdByName)}</div>` : ""}
+  ${isRequester() ? `<div class="card"><b>طلب عملية — قسم ${esc(specName(user.deptId))}</b><div class="hint">الطلب يروح لمدير العمليات للاعتماد. لا يمكن تحديد ميعاد بأثر رجعي.</div></div>` : ""}
+  ${formErrors.length ? `<div class="errors"><b>استكمل البيانات التالية:</b><ul>${formErrors.map((e) => `<li>${esc(e)}</li>`).join("")}</ul></div>` : ""}
+  <div class="card"><h3>نوع الطلب والميعاد</h3>
+    <div class="field"><label class="req">النوع</label>${chips("type", [["elective", "غير طوارئ"], ["emergency", "طوارئ"]], (v2) => v2 === "emergency" ? "bad" : "")}</div>
+    ${emergency && !editingReqId ? `<div class="field" style="margin-top:12px"><label class="req">الميعاد</label>${chips("asap", [[true, "الآن"], [false, "تحديد ميعاد"]])}</div>` : ""}
+    <div class="grid" style="margin-top:12px">
+      ${emergency && form.asap ? '<div class="field"><label>الميعاد</label><div style="padding:9px 0"><b>الآن</b> — بوقت إرسال الطلب</div></div>' : `
+      <div class="field"><label class="req">اليوم</label><input type="date" data-field="date" min="${todayISO()}" value="${esc(form.date)}"></div>
+      <div class="field"><label class="req">الوقت</label><input type="time" data-field="time" value="${esc(form.time)}"></div>`}
+      <div class="field"><label class="req">عدد الساعات المتوقعة</label><input type="text" inputmode="decimal" data-field="expectedHours" value="${esc(form.expectedHours)}" placeholder="مثلًا 2 أو 1.5"></div>
+    </div>
+  </div>
+  <div class="card"><h3>المريض</h3><div class="grid">
+    <div class="field"><label class="req">اسم المريض</label><input type="text" data-field="patientName" value="${esc(form.patientName)}"></div>
+    <div class="field"><label class="req">السن</label><input type="text" inputmode="numeric" data-field="age" value="${esc(form.age)}"></div>
+    <div class="field"><label class="req">الرقم الطبي</label><input type="text" inputmode="numeric" data-field="mrn" value="${esc(form.mrn)}"></div>
+  </div></div>
+  <div class="card"><h3>التخصص</h3>
+    ${isRequester() ? `<div><b>${esc(specName(user.deptId))}</b></div>` : `<div class="field"><label class="req">التخصص</label><div class="chips">${settings.specialties.map((x) => `<button type="button" class="chip spc ${form.specialtyId === x.id ? "on" : ""}" style="--c:${esc(x.color)}" data-chip="specialtyId" data-val="${esc(x.id)}">${esc(x.name)}</button>`).join("")}</div></div>`}
+    <div class="field" style="margin-top:12px;max-width:420px"><label class="req">الاستشاري</label>${s ? select("consultant", settings.consultants[s.id] || []) : "<select disabled><option>اختر التخصص أولًا</option></select>"}</div>
+  </div>
+  <div class="card"><h3>التشخيص والعملية</h3><div class="grid" style="grid-template-columns:repeat(auto-fill,minmax(280px,1fr))">
+    ${tagBox("diagnoses", "التشخيص")}
+    ${tagBox("procedures", "نوع العملية")}
+  </div></div>
+  <div class="card"><h3>مكان غرفة العمليات</h3>
+    <div class="field"><label class="req">العمليات</label>${chips("categoryId", settings.categories.map((x) => [x.id, x.name]))}</div>
+    <div class="field" style="margin-top:12px"><label class="req">الغرفة</label>${c ? chips("room", c.rooms.map((r) => [r, r])) : '<span class="hint">اختر مكان العمليات أولًا</span>'}</div>
+  </div>
+  <div class="card"><h3>المعاملة المالية والتخدير والشركة</h3>
+    <div class="field"><label class="req">نوع المعاملة المالية</label>${chips("finance", settings.finance.map((x) => [x.name, x.name]))}</div>
+    ${f?.entities ? `<div class="field" style="margin-top:12px;max-width:420px"><label class="req">جهة التعاقد</label>${select("contractEntity", settings.contractEntities)}</div>` : ""}
+    <div class="chk-list" style="margin-top:14px">
+      ${chk("financeDone", "تم استيفاء المعاملة المالية")}
+      ${chk("anesthesiaReviewed", "تم العرض على التخدير")}
+      ${chk("externalCompany", "يوجد شركة")}
+    </div>
+    ${form.externalCompany ? `<div class="grid" style="margin-top:12px">
+      <div class="field"><label class="req">اسم الشركة</label>${select("company", settings.companies)}</div>
+      <div class="field"><label>نوع المستلزم</label>${chips("supplyType", settings.supplyTypes.map((x) => [x, x]))}</div>
+    </div>` : ""}
+  </div>
+  <div class="card"><div class="field"><label>ملاحظات</label><textarea data-field="notes">${esc(form.notes)}</textarea></div></div>
+  <div class="save-bar">
+    <button class="btn" data-act="save" ${saving ? "disabled" : ""}>${editingReqId ? "حفظ التعديل" : "إرسال الطلب"}</button>
+    ${editingReqId ? '<button class="btn sec" data-act="cancel-edit">إلغاء</button>' : '<button class="btn sec" data-act="clear" style="flex:0 0 auto">مسح الخانات</button>'}
+  </div>`;
+  const v = $("#view");
+  v.classList.toggle("tinted", !!s);
+  if (s) v.style.setProperty("--sp", s.color);
+  else v.style.removeProperty("--sp");
+  if (focusTag) {
+    const i = $(`[data-tag="${focusTag}"]`);
+    if (i) i.focus();
+    focusTag = null;
+  }
+}
+async function saveReq() {
+  if (saving) return;
+  flushPendingTags();
+  if (isRequester()) form.specialtyId = user.deptId;
+  const clean = cleanRequest(form, settings);
+  formErrors = validateRequest(clean, settings, Date.now(), editingReqOrig?.scheduledAt);
+  if (formErrors.length) {
+    renderEntry();
+    window.scrollTo({ top: 0, behavior: "smooth" });
+    return;
+  }
+  saving = true;
+  renderEntry();
+  try {
+    if (editingReqId) await api.updateRequest(editingReqId, clean);
+    else await api.addRequest(clean);
+    const nt = newTerms(clean, settings, learned);
+    if (nt.length) {
+      try {
+        await api.addLearned(nt);
+        learned.push(...nt.map((t) => ({ ...t, id: learnedId(t) })));
+      } catch {
+      }
+    }
+    saving = false;
+    formErrors = [];
+    if (editingReqId) {
+      toast("تم حفظ تعديل الطلب");
+      editingReqId = null;
+      editingReqOrig = null;
+      forms.req = null;
+      return go("requests");
+    }
+    toast(`تم إرسال طلب ${clean.patientName} لمدير العمليات`);
+    form = forms.req = blankReq();
+    renderEntry();
+    window.scrollTo({ top: 0, behavior: "smooth" });
+    refreshPending();
+  } catch (e) {
+    saving = false;
+    renderEntry();
+    toast(e.message, true);
+  }
+}
+async function loadRequests() {
+  try {
+    requestsCache = await api.listRequests();
+  } catch (e) {
+    requestsCache = [];
+    toast(e.message, true);
+  }
+  pendingCount = canApprove2() ? requestsCache.filter((r) => r.status === "pending").length : 0;
+  renderTabs();
+}
+function reqCard(r) {
+  const color = settings.specialties.find((x) => x.id === r.specialtyId)?.color || "#999";
+  const st = { pending: "pend", approved: "ok", rejected: "bad", cancelled: "muted" }[r.status] || "";
+  const yes = (b, label) => `<span class="ck ${b ? "y" : "n"}">${b ? "✓" : "✗"} ${label}</span>`;
+  const mine = r.createdBy === user.uid;
+  const acts = [];
+  if (r.status === "pending" && canApprove2()) {
+    acts.push(`<button class="btn sm" data-rq-approve="${r.id}">اعتماد</button>`, `<button class="btn sec sm" data-rq-edit="${r.id}">تعديل</button>`, `<button class="btn danger sm" data-rq-reject="${r.id}">رفض</button>`);
+  }
+  if (r.status === "pending" && mine && !canApprove2()) acts.push(`<button class="btn danger sm" data-rq-cancel="${r.id}">إلغاء الطلب</button>`);
+  if (canApprove2()) acts.push(`<button class="btn sec sm" data-rq-del="${r.id}" title="حذف">حذف</button>`);
+  return `<div class="req-card" style="--c:${esc(color)}">
+    <div class="rq-top">
+      ${r.type === "emergency" ? '<span class="badge emg">طوارئ</span>' : '<span class="badge elv">غير طوارئ</span>'}
+      <span class="badge ${st}">${esc(REQ_STATUS_LABEL[r.status] || r.status)}</span>
+      <b class="rq-when">${fmtDT(r.scheduledAt)}</b>
+      <span class="sub">${esc(r.expectedHours)} ساعة</span>
+    </div>
+    <div class="rq-name">${esc(r.patientName)} <span class="sub">— ${esc(r.age)} سنة — ${esc(r.mrn)}</span></div>
+    <div><span class="spec-title" style="--c:${esc(color)}">${esc(r.specialty)}</span> — ${esc(r.consultant)}</div>
+    <div class="sub">${esc((r.diagnoses || []).join("، "))}</div>
+    <div>${esc(procText(r, "، "))}</div>
+    <div class="sub">${esc(r.category)} — ${esc(r.room)}</div>
+    <div class="rq-checks">
+      <span>${esc(r.finance)}${r.contractEntity ? ` (${esc(r.contractEntity)})` : ""}</span>
+      ${yes(r.financeDone, "المعاملة المالية")} ${yes(r.anesthesiaReviewed, "العرض على التخدير")}
+      ${r.externalCompany ? `<span class="ck y">شركة: ${esc(r.company)}${r.supplyType ? ` (${esc(r.supplyType)})` : ""}</span>` : '<span class="ck">بدون شركة</span>'}
+    </div>
+    ${r.notes ? `<div class="sub">ملاحظات: ${esc(r.notes)}</div>` : ""}
+    <div class="sub rq-meta">قدّمه: ${esc(r.createdByName)} — ${fmtDT(r.createdAt)}${r.editedByName ? ` — عدّله: ${esc(r.editedByName)}` : ""}
+      ${r.decidedByName ? `<br>${r.status === "approved" ? "اعتمده" : "رفضه"}: ${esc(r.decidedByName)} — ${fmtDT(r.decidedAt)}` : ""}
+      ${r.rejectReason ? `<br><b style="color:var(--bad)">سبب الرفض: ${esc(r.rejectReason)}</b>` : ""}</div>
+    ${acts.length ? `<div class="actions" style="margin-top:8px">${acts.join("")}</div>` : ""}
+  </div>`;
+}
+function renderRequests() {
+  const all = sortRequests(requestsCache);
+  const list = reqFilter === "pending" ? all.filter((r) => r.status === "pending") : all;
+  const title = view === "reqlist" ? `طلبات قسم ${esc(specName(user.deptId))}` : "طلبات العمليات";
+  $("#view").innerHTML = `
+  <div class="card actions" style="justify-content:space-between">
+    <div class="actions"><b>${title}</b>
+      <div class="chips"><button class="chip ${reqFilter === "pending" ? "on" : ""}" data-rq-filter="pending">في انتظار الاعتماد (${all.filter((r) => r.status === "pending").length})</button>
+      <button class="chip ${reqFilter === "all" ? "on" : ""}" data-rq-filter="all">الكل</button></div></div>
+    ${view === "requests" ? '<button class="btn sm" data-act="new-req">+ طلب جديد</button>' : ""}
+  </div>
+  ${list.length ? `<div class="req-grid">${list.map(reqCard).join("")}</div>` : `<div class="card empty">${reqFilter === "pending" ? "لا توجد طلبات في انتظار الاعتماد" : "لا توجد طلبات"}</div>`}`;
+}
+async function renderDeptUsers() {
+  try {
+    deptUsersCache = await api.listDeptUsers();
+  } catch (e) {
+    toast(e.message, true);
+    deptUsersCache = [];
+  }
+  $("#view").innerHTML = `
+  <div class="card"><h3>مستخدمي قسم ${esc(specName(user.deptId))}</h3>
+    <div class="table-wrap"><table class="users"><thead><tr><th>الاسم</th><th>المستخدم</th><th>نشط</th></tr></thead>
+    <tbody>${deptUsersCache.map((u) => `<tr style="cursor:default"><td>${esc(u.name)}${u.perms?.deptManager ? ' <span class="sub">(مسؤول القسم)</span>' : ""}</td><td dir="ltr" style="text-align:end">${esc(u.username)}</td>
+      <td><input type="checkbox" data-duactive="${u.uid}" ${u.active ? "checked" : ""} ${u.uid === user.uid || u.perms?.deptManager ? "disabled" : ""}></td></tr>`).join("")}</tbody></table></div>
+  </div>
+  <div class="card"><h3>إضافة مقدّم طلبات للقسم</h3>
+    <form id="dept-user-add" class="grid">
+      <div class="field"><label>الاسم</label><input type="text" name="name" required></div>
+      <div class="field"><label>اسم المستخدم</label><input type="text" name="username" required autocapitalize="off"></div>
+      <div class="field"><label>كلمة المرور</label><input type="text" name="password" required minlength="6"></div>
+      <div class="field" style="justify-content:end"><button class="btn">إضافة</button></div>
+    </form>
+    <p class="hint">لو حد نسي كلمة المرور: أوقف حسابه واعمله اسم مستخدم جديد.</p>
+  </div>`;
 }
 function splitInput(v) {
   return v.split(/[؛;\n]+/).map((x) => x.trim()).filter(Boolean);
@@ -1782,29 +2468,83 @@ document.addEventListener("click", async (e) => {
   if (d.act === "save") return saveForm();
   if (d.act === "clear") {
     if (confirm("مسح كل الخانات؟")) {
-      form = blankForm({ date: form.date });
+      form = view === "req" ? forms.req = blankReq() : forms.op = blankForm({ date: form.date });
       formErrors = [];
       renderEntry();
     }
     return;
   }
   if (d.act === "cancel-edit") {
-    editingId = null;
-    form = blankForm();
-    formErrors = [];
-    return go("list");
+    const back = view === "req" ? "requests" : "list";
+    return go(back);
+  }
+  if (d.act === "new-req") return go("req");
+  if (d.rqFilter) {
+    reqFilter = d.rqFilter;
+    return renderRequests();
+  }
+  if (d.rqApprove || d.rqReject || d.rqDel || d.rqCancel || d.rqEdit) {
+    const id = d.rqApprove || d.rqReject || d.rqDel || d.rqCancel || d.rqEdit;
+    const r = requestsCache.find((x) => x.id === id);
+    if (!r) return;
+    try {
+      if (d.rqEdit) {
+        if (form?._kind === "req") forms.req = form;
+        editingReqId = r.id;
+        editingReqOrig = r;
+        formErrors = [];
+        form = forms.req = { ...blankReq(), ...structuredClone(r), ...splitLocal(r.scheduledAt), asap: false, _kind: "req" };
+        form.procClasses = (form.procedures || []).map((_, i) => form.procClasses?.[i] || "");
+        view = "req";
+        renderTabs();
+        renderEntry();
+        window.scrollTo(0, 0);
+        return;
+      }
+      if (d.rqApprove) {
+        if (!confirm(`اعتماد طلب "${r.patientName}"؟
+سيُضاف للقائمة كعملية مجدولة يوم ${fmtDT(r.scheduledAt)}.`)) return;
+        await api.approveRequest(r);
+        toast("تم الاعتماد وإضافتها للقائمة");
+      } else if (d.rqReject) {
+        const reason = prompt("سبب الرفض:");
+        if (reason === null) return;
+        if (!reason.trim()) {
+          toast("اكتب سبب الرفض", true);
+          return;
+        }
+        await api.rejectRequest(r.id, reason.trim());
+        toast("تم رفض الطلب");
+      } else if (d.rqDel) {
+        if (!confirm(`حذف طلب "${r.patientName}" نهائيًا؟`)) return;
+        await api.deleteRequest(r.id);
+        toast("تم الحذف");
+      } else if (d.rqCancel) {
+        if (!confirm(`إلغاء طلب "${r.patientName}"؟`)) return;
+        await api.cancelRequest(r.id);
+        toast("تم إلغاء الطلب");
+      }
+    } catch (ex) {
+      toast(ex.message, true);
+    }
+    await loadRequests();
+    return renderRequests();
   }
   if (d.open) {
     const o = listOps.find((x) => x.id === d.open) || (renderDaily.ops || []).find((x) => x.id === d.open);
     if (o) modal(opDetails(o));
     return;
   }
-  if (d.edit) {
-    const o = listOps.find((x) => x.id === d.edit) || (renderDaily.ops || []).find((x) => x.id === d.edit);
+  if (d.edit || d.complete) {
+    const id = d.edit || d.complete;
+    const o = listOps.find((x) => x.id === id) || (renderDaily.ops || []).find((x) => x.id === id);
     closeModal();
+    if (form?._kind === "op") forms.op = form;
     editingId = o.id;
+    editingOrig = o;
     formErrors = [];
-    form = { ...blankForm(), ...structuredClone(o) };
+    form = forms.op = { ...blankForm(), ...structuredClone(o), _kind: "op" };
+    if (d.complete) form.status = "";
     form.procClasses = (form.procedures || []).map((_, i) => form.procClasses?.[i] || "");
     view = "entry";
     renderTabs();
@@ -1974,19 +2714,38 @@ document.addEventListener("submit", async (e) => {
     settings.finance.push({ name, entities: false });
     return persist("تمت الإضافة");
   }
-  if (f.id === "user-add") {
+  if (f.id === "dept-user-add") {
     e.preventDefault();
     const d = Object.fromEntries(new FormData(f));
     const b = f.querySelector("button");
     b.disabled = true;
     try {
-      await api.createUser({
-        username: d.username,
-        password: d.password,
-        name: d.name,
-        role: d.role,
-        perms: { viewAll: !!d.viewAll, dashboard: !!d.dashboard, export: !!d.export, consultants: !!d.consultants }
-      });
+      await api.createUser({ username: d.username, password: d.password, name: d.name, role: "requester", deptId: user.deptId, perms: noPerms() });
+      toast("تمت إضافة المستخدم");
+      return renderDeptUsers();
+    } catch (ex) {
+      toast(ex.message, true);
+      b.disabled = false;
+    }
+    return;
+  }
+  if (f.id === "user-add") {
+    e.preventDefault();
+    const d = Object.fromEntries(new FormData(f));
+    const b = f.querySelector("button");
+    b.disabled = true;
+    if (d.role === "requester" && !d.deptId) {
+      toast("اختر القسم لمقدّم الطلبات", true);
+      b.disabled = false;
+      return;
+    }
+    try {
+      const perms = Object.fromEntries(ALL_PERMS.map((p) => [p, !!d[p]]));
+      if (d.role === "requester") {
+        for (const p of ALL_PERMS) if (p !== "deptManager") perms[p] = false;
+      }
+      if (d.role !== "requester") perms.deptManager = false;
+      await api.createUser({ username: d.username, password: d.password, name: d.name, role: d.role, deptId: d.role === "requester" ? d.deptId : "", perms });
       toast("تمت إضافة المستخدم");
       renderUsers();
     } catch (ex) {
@@ -2050,6 +2809,18 @@ document.addEventListener("change", async (e) => {
     form[t.dataset.field] = t.value;
     return;
   }
+  if (t.dataset.chk) {
+    form[t.dataset.chk] = t.checked;
+    if (t.dataset.chk === "externalCompany" && !t.checked) {
+      form.company = "";
+      form.supplyType = "";
+    }
+    return renderEntry();
+  }
+  if (t.dataset.rqf) {
+    reqFilter = t.value;
+    return renderRequests();
+  }
   if (t.dataset.pclass !== void 0) {
     form.procClasses[+t.dataset.pclass] = t.value;
     t.classList.toggle("need", !t.value && !!rq("procClass"));
@@ -2073,12 +2844,22 @@ document.addEventListener("change", async (e) => {
     settings.finance[+t.dataset.finEnt].entities = t.checked;
     return persist();
   }
-  const uid2 = t.dataset.urole || t.dataset.uperm || t.dataset.uactive;
+  if (t.dataset.duactive) {
+    try {
+      await api.updateUser(t.dataset.duactive, { active: t.checked });
+      toast("تم الحفظ");
+    } catch (ex) {
+      toast(ex.message, true);
+    }
+    return renderDeptUsers();
+  }
+  const uid2 = t.dataset.urole || t.dataset.uperm || t.dataset.uactive || t.dataset.udept;
   if (uid2) {
     const u = usersCache.find((x) => x.uid === uid2);
     let patch;
-    if (t.dataset.urole) patch = { role: t.value };
-    else if (t.dataset.uperm) patch = { perms: { viewAll: false, dashboard: false, export: false, consultants: false, ...u.perms, [t.dataset.p]: t.checked } };
+    if (t.dataset.urole) patch = { role: t.value, perms: noPerms(), ...t.value === "requester" ? {} : { deptId: "" } };
+    else if (t.dataset.udept) patch = { deptId: t.value };
+    else if (t.dataset.uperm) patch = { perms: { ...noPerms(), ...u.perms, [t.dataset.p]: t.checked } };
     else patch = { active: t.checked };
     try {
       await api.updateUser(uid2, patch);
