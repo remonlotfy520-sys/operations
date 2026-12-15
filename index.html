@@ -274,8 +274,19 @@ function withDefaults(s) {
   }
   return out;
 }
+function toEnDigits(v) {
+  return String(v ?? "").replace(/[\u0660-\u0669]/g, (c) => String(c.charCodeAt(0) - 1632)).replace(/[\u06F0-\u06F9]/g, (c) => String(c.charCodeAt(0) - 1776)).replace(/\u066B/g, ".");
+}
+function digitsOnly(v) {
+  return toEnDigits(v).replace(/[^0-9]/g, "");
+}
+function decimalOnly(v) {
+  const t = toEnDigits(v).replace(/[\u060C,]/g, ".").replace(/[^0-9.]/g, "");
+  const i = t.indexOf(".");
+  return i < 0 ? t : t.slice(0, i + 1) + t.slice(i + 1).replace(/\./g, "");
+}
 function normalizeTerm(s) {
-  return String(s ?? "").replace(/[ً-ٰٟـ]/g, "").replace(/[أإآٱ]/g, "ا").replace(/ة/g, "ه").replace(/ى/g, "ي").replace(/\s+/g, " ").trim().toLowerCase();
+  return toEnDigits(s).replace(/[ً-ٰٟـ]/g, "").replace(/[أإآٱ]/g, "ا").replace(/ة/g, "ه").replace(/ى/g, "ي").replace(/\s+/g, " ").trim().toLowerCase();
 }
 function uniqueTerms(list) {
   const seen = /* @__PURE__ */ new Set();
@@ -313,6 +324,7 @@ function validateOp(op, settings2) {
   if (r.mrn && empty(op.mrn)) e.push("اكتب الرقم الطبي");
   if (r.age && empty(op.age)) e.push("اكتب السن");
   if (!empty(op.age) && !validAge(op.age)) e.push("السن غير صحيح");
+  if (r.gender && empty(op.gender)) e.push("اختر النوع (ذكر / أنثى)");
   if (r.specialtyId && empty(op.specialtyId)) e.push("اختر التخصص");
   if (r.consultant && empty(op.consultant)) e.push("اختر الاستشاري");
   if (r.anesthetist && empty(op.anesthetist)) e.push("اختر طبيب التخدير");
@@ -343,8 +355,9 @@ function cleanOp(op, settings2) {
   const o = { ...op };
   delete o._kind;
   o.patientName = String(o.patientName || "").replace(/\s+/g, " ").trim();
-  o.mrn = String(o.mrn || "").trim();
-  o.age = String(o.age ?? "").trim();
+  o.mrn = toEnDigits(o.mrn).trim();
+  o.age = toEnDigits(o.age).trim();
+  o.gender = o.gender === "male" || o.gender === "female" ? o.gender : "";
   o.diagnoses = uniqueTerms(o.diagnoses || []);
   const seen = /* @__PURE__ */ new Set(), procs = [], classes = [];
   (o.procedures || []).forEach((p, i) => {
@@ -408,6 +421,7 @@ function computeStats(ops) {
     byConsultant: count(done_, (o) => o.consultant),
     byRoom: count(done_, (o) => o.room),
     byCategory: count(done_, (o) => o.category),
+    byGender: count(done_, (o) => GENDER_LABEL[o.gender] || ""),
     byAnesthesia: count(done_, (o) => o.anesthesiaType),
     byAnesthetist: count(done_, (o) => o.anesthetist),
     byFinance: count(done_, (o) => o.finance),
@@ -481,6 +495,7 @@ function toRow(o) {
     if (Array.isArray(v)) v = v.join(" + ");
     if (k === "externalCompany" || k === "waitingList") v = v ? "نعم" : "لا";
     if (k === "status") v = STATUS_LABEL[v] || "";
+    if (k === "gender") v = GENDER_LABEL[v] || "";
     if (k === "requestType") v = v === "emergency" ? "طوارئ" : v === "elective" ? "غير طوارئ" : "";
     r[label] = v ?? "";
   }
@@ -508,9 +523,10 @@ function cleanRequest(r, settings2) {
     asap: r.type === "emergency" && !!r.asap,
     date: r.date || "",
     time: r.time || "",
-    expectedHours: String(r.expectedHours ?? "").trim(),
+    expectedHours: toEnDigits(r.expectedHours).trim(),
     patientName: base.patientName,
     age: base.age,
+    gender: base.gender,
     mrn: base.mrn,
     specialtyId: base.specialtyId || "",
     specialty: base.specialty,
@@ -578,6 +594,7 @@ function requestToOp(req, approverName = "") {
     status: "scheduled",
     patientName: req.patientName,
     age: req.age || "",
+    gender: req.gender || "",
     mrn: req.mrn,
     specialtyId: req.specialtyId,
     specialty: req.specialty,
@@ -624,13 +641,14 @@ function sortRequests(list) {
     return String(b.createdAt || "").localeCompare(String(a.createdAt || ""));
   });
 }
-var REQUIRABLE_FIELDS, MAX_PROCEDURES, SPEC_COLORS, DEFAULT_SETTINGS, EXPORT_COLUMNS, STATUS_LABEL, REQ_STATUS_LABEL, MAX_EXPECTED_HOURS, ALL_PERMS, noPerms;
+var REQUIRABLE_FIELDS, MAX_PROCEDURES, SPEC_COLORS, DEFAULT_SETTINGS, EXPORT_COLUMNS, STATUS_LABEL, GENDER_LABEL, REQ_STATUS_LABEL, MAX_EXPECTED_HOURS, ALL_PERMS, noPerms;
 var init_logic = __esm({
   "js/logic.js"() {
     REQUIRABLE_FIELDS = [
       ["time", "الوقت", true],
       ["mrn", "الرقم الطبي", true],
       ["age", "السن", false],
+      ["gender", "النوع (ذكر / أنثى)", false],
       ["specialtyId", "التخصص", true],
       ["consultant", "الاستشاري", true],
       ["anesthetist", "طبيب التخدير", false],
@@ -709,6 +727,7 @@ var init_logic = __esm({
       ["time", "الوقت"],
       ["patientName", "اسم المريض"],
       ["age", "السن"],
+      ["gender", "النوع"],
       ["mrn", "الرقم الطبي"],
       ["specialty", "التخصص"],
       ["consultant", "الاستشاري"],
@@ -737,6 +756,7 @@ var init_logic = __esm({
       ["createdByName", "سجّلها"]
     ];
     STATUS_LABEL = { done: "تمت", postponed: "تأجيل", scheduled: "مجدولة" };
+    GENDER_LABEL = { male: "ذكر", female: "أنثى" };
     REQ_STATUS_LABEL = { pending: "في انتظار الاعتماد", approved: "معتمد", rejected: "مرفوض", cancelled: "ملغي" };
     MAX_EXPECTED_HOURS = 24;
     ALL_PERMS = ["viewAll", "dashboard", "export", "consultants", "approve", "updateStatus", "deptManager"];
@@ -1369,6 +1389,8 @@ function blankForm(keep = {}) {
     date: keep.date || todayISO(),
     time: nowTime(),
     patientName: "",
+    age: "",
+    gender: "",
     mrn: "",
     specialtyId: "",
     consultant: "",
@@ -1409,6 +1431,7 @@ function blankReq() {
     expectedHours: "",
     patientName: "",
     age: "",
+    gender: "",
     mrn: "",
     specialtyId: isRequester() ? user.deptId || "" : "",
     consultant: "",
@@ -1646,8 +1669,9 @@ function renderEntry() {
     <div class="field"><label class="req">اليوم</label><input type="date" data-field="date" value="${esc(form.date)}" ${lock}></div>
     <div class="field"><label class="${rq("time")}">الوقت</label><input type="time" data-field="time" value="${esc(form.time)}"></div>
     <div class="field"><label class="req">اسم المريض</label><input type="text" data-field="patientName" value="${esc(form.patientName)}" ${lock}></div>
-    <div class="field"><label class="${rq("age")}">السن</label><input type="text" inputmode="numeric" data-field="age" value="${esc(form.age)}"></div>
-    <div class="field"><label class="${rq("mrn")}">الرقم الطبي</label><input type="text" inputmode="numeric" data-field="mrn" value="${esc(form.mrn)}" ${lock}></div>
+    <div class="field"><label class="${rq("age")}">السن</label><input type="text" inputmode="numeric" maxlength="3" data-num="int" data-field="age" value="${esc(form.age)}"></div>
+    <div class="field"><label class="${rq("gender")}">النوع</label>${chips("gender", [["male", "ذكر"], ["female", "أنثى"]])}</div>
+    <div class="field"><label class="${rq("mrn")}">الرقم الطبي</label><input type="text" inputmode="numeric" data-num="int" data-field="mrn" value="${esc(form.mrn)}" ${lock}></div>
   </div></div>
 
   <div class="card"><h3>التخصص والفريق</h3>
@@ -1716,7 +1740,7 @@ function setChip(field, raw) {
   if (["externalCompany", "waitingList", "asap"].includes(field)) v = raw === "true";
   if (field === "type" && raw !== "emergency") form.asap = false;
   const prev = form[field];
-  if (field === "supplyType" && prev === v) v = "";
+  if ((field === "supplyType" || field === "gender") && prev === v) v = "";
   form[field] = v;
   if (field === "specialtyId" && prev !== v) {
     form.consultant = "";
@@ -1856,10 +1880,11 @@ function renderList() {
   <div class="card">
     ${rows.length ? `
     <div class="table-wrap resp"><table>
-      <thead><tr><th>اليوم</th><th>المريض</th><th>التخصص / الاستشاري</th><th>التشخيص</th><th>العملية</th><th>الغرفة</th><th>المعاملة</th><th>الحالة</th></tr></thead>
+      <thead><tr><th>اليوم</th><th>المريض</th><th>النوع</th><th>التخصص / الاستشاري</th><th>التشخيص</th><th>العملية</th><th>الغرفة</th><th>المعاملة</th><th>الحالة</th></tr></thead>
       <tbody>${rows.map((o) => `<tr data-open="${o.id}">
         <td>${fmtDate(o.date)}<div class="sub">${esc(o.time)}</div></td>
         <td>${esc(o.patientName)}<div class="sub">${esc(o.mrn)}</div></td>
+        <td>${esc(GENDER_LABEL[o.gender] || "")}</td>
         <td>${esc(o.specialty)}<div class="sub">${esc(o.consultant)}</div></td>
         <td>${esc((o.diagnoses || []).join("، "))}</td>
         <td>${esc(procText(o, "، "))}</td>
@@ -1868,7 +1893,7 @@ function renderList() {
         <td>${badge(o)}</td></tr>`).join("")}</tbody></table></div>
     <div class="cards-m">${rows.map((o) => `<div class="op-card" data-open="${o.id}">
       <div class="r1"><span>${esc(o.patientName)}</span>${badge(o)}</div>
-      <div class="sub">${fmtDate(o.date)} ${esc(o.time)} — ${esc(o.mrn)}</div>
+      <div class="sub">${fmtDate(o.date)} ${esc(o.time)} — ${esc(o.mrn)}${GENDER_LABEL[o.gender] ? " — " + esc(GENDER_LABEL[o.gender]) : ""}</div>
       <div>${esc(o.specialty)} — ${esc(o.consultant)}</div>
       <div class="sub">${esc(procText(o, "، "))} — ${esc(o.room)}</div></div>`).join("")}</div>` : '<div class="empty">لا توجد سجلات في هذه الفترة</div>'}
   </div>`;
@@ -1963,8 +1988,8 @@ async function renderDaily() {
   const rest = ops.filter((o) => !groups.some((g) => g.ops.includes(o)));
   if (rest.length) groups.push({ title: "أخرى", ops: rest });
   const st = computeStats(ops);
-  const table = (g) => `<table><thead><tr><th>م</th><th>الوقت</th><th>اسم المريض</th><th>الرقم الطبي</th><th>التخصص</th><th>الاستشاري</th><th>التشخيص</th><th>العملية</th><th>التخدير</th><th>المعاملة</th><th>الحالة</th></tr></thead>
-    <tbody>${g.ops.map((o, i) => `<tr data-open="${o.id}"><td>${i + 1}</td><td>${esc(o.time)}</td><td>${esc(o.patientName)}</td><td>${esc(o.mrn)}</td><td>${esc(o.specialty)}</td><td>${esc(o.consultant)}</td><td>${esc((o.diagnoses || []).join("، "))}</td><td>${esc(procText(o, "، "))}</td><td>${esc(o.anesthesiaType)}</td><td>${esc(o.finance)}</td><td>${o.status === "postponed" ? "تأجيل" + (o.postponeReason ? " — " + esc(o.postponeReason) : "") + (o.postponedBy ? " (" + esc(o.postponedBy) + ")" : "") : esc(STATUS_LABEL[o.status] || "")}</td></tr>`).join("")}</tbody></table>`;
+  const table = (g) => `<table><thead><tr><th>م</th><th>الوقت</th><th>اسم المريض</th><th>النوع</th><th>الرقم الطبي</th><th>التخصص</th><th>الاستشاري</th><th>التشخيص</th><th>العملية</th><th>التخدير</th><th>المعاملة</th><th>الحالة</th></tr></thead>
+    <tbody>${g.ops.map((o, i) => `<tr data-open="${o.id}"><td>${i + 1}</td><td>${esc(o.time)}</td><td>${esc(o.patientName)}</td><td>${esc(GENDER_LABEL[o.gender] || "")}</td><td>${esc(o.mrn)}</td><td>${esc(o.specialty)}</td><td>${esc(o.consultant)}</td><td>${esc((o.diagnoses || []).join("، "))}</td><td>${esc(procText(o, "، "))}</td><td>${esc(o.anesthesiaType)}</td><td>${esc(o.finance)}</td><td>${o.status === "postponed" ? "تأجيل" + (o.postponeReason ? " — " + esc(o.postponeReason) : "") + (o.postponedBy ? " (" + esc(o.postponedBy) + ")" : "") : esc(STATUS_LABEL[o.status] || "")}</td></tr>`).join("")}</tbody></table>`;
   const summary = `العدد: ${st.total} — تمت: ${st.done} — تأجيل: ${st.postponed}`;
   $("#view").innerHTML = `
   <div class="card actions" style="justify-content:space-between">
@@ -2075,6 +2100,7 @@ async function renderDash() {
   <p class="hint">التوزيعات التالية للعمليات التي <b>تمت</b> فقط. التأجيلات في بطاقاتها الخاصة.</p>
   <div class="dash">
     ${bars("حسب التخصص", st.bySpecialty)}
+    ${bars("حسب النوع", st.byGender)}
     ${bars("حسب الاستشاري", st.byConsultant)}
     ${bars("حسب الغرفة", st.byRoom)}
     ${bars("حسب نوع العمليات", st.byCategory)}
@@ -2257,13 +2283,14 @@ function renderReqForm() {
       ${emergency && form.asap ? '<div class="field"><label>الميعاد</label><div style="padding:9px 0"><b>الآن</b> — بوقت إرسال الطلب</div></div>' : `
       <div class="field"><label class="req">اليوم</label><input type="date" data-field="date" min="${todayISO()}" value="${esc(form.date)}"></div>
       <div class="field"><label class="req">الوقت</label><input type="time" data-field="time" value="${esc(form.time)}"></div>`}
-      <div class="field"><label class="req">عدد الساعات المتوقعة</label><input type="text" inputmode="decimal" data-field="expectedHours" value="${esc(form.expectedHours)}" placeholder="مثلًا 2 أو 1.5"></div>
+      <div class="field"><label class="req">عدد الساعات المتوقعة</label><input type="text" inputmode="decimal" data-num="dec" data-field="expectedHours" value="${esc(form.expectedHours)}" placeholder="مثلًا 2 أو 1.5"></div>
     </div>
   </div>
   <div class="card"><h3>المريض</h3><div class="grid">
     <div class="field"><label class="req">اسم المريض</label><input type="text" data-field="patientName" value="${esc(form.patientName)}"></div>
-    <div class="field"><label class="req">السن</label><input type="text" inputmode="numeric" data-field="age" value="${esc(form.age)}"></div>
-    <div class="field"><label class="req">الرقم الطبي</label><input type="text" inputmode="numeric" data-field="mrn" value="${esc(form.mrn)}"></div>
+    <div class="field"><label class="req">السن</label><input type="text" inputmode="numeric" maxlength="3" data-num="int" data-field="age" value="${esc(form.age)}"></div>
+    <div class="field"><label>النوع</label>${chips("gender", [["male", "ذكر"], ["female", "أنثى"]])}</div>
+    <div class="field"><label class="req">الرقم الطبي</label><input type="text" inputmode="numeric" data-num="int" data-field="mrn" value="${esc(form.mrn)}"></div>
   </div></div>
   <div class="card"><h3>التخصص</h3>
     ${isRequester() ? `<div><b>${esc(specName(user.deptId))}</b></div>` : `<div class="field"><label class="req">التخصص</label><div class="chips">${settings.specialties.map((x) => `<button type="button" class="chip spc ${form.specialtyId === x.id ? "on" : ""}" style="--c:${esc(x.color)}" data-chip="specialtyId" data-val="${esc(x.id)}">${esc(x.name)}</button>`).join("")}</div></div>`}
@@ -2377,7 +2404,7 @@ function reqCard(r) {
       <b class="rq-when">${fmtDT(r.scheduledAt)}</b>
       <span class="sub">${esc(r.expectedHours)} ساعة</span>
     </div>
-    <div class="rq-name">${esc(r.patientName)} <span class="sub">— ${esc(r.age)} سنة — ${esc(r.mrn)}</span></div>
+    <div class="rq-name">${esc(r.patientName)} <span class="sub">— ${esc(r.age)} سنة${GENDER_LABEL[r.gender] ? " — " + esc(GENDER_LABEL[r.gender]) : ""} — ${esc(r.mrn)}</span></div>
     <div><span class="spec-title" style="--c:${esc(color)}">${esc(r.specialty)}</span> — ${esc(r.consultant)}</div>
     <div class="sub">${esc((r.diagnoses || []).join("، "))}</div>
     <div>${esc(procText(r, "، "))}</div>
@@ -2567,7 +2594,7 @@ document.addEventListener("click", async (e) => {
   if (d.act === "xlsx") return exportXlsx(filteredList(), `عمليات_${listF.from}_${listF.to}`, listF.specialtyId);
   if (d.act === "pdf") {
     const rows = filteredList().slice().reverse();
-    const cols = [["date", "اليوم"], ["time", "الوقت"], ["patientName", "اسم المريض"], ["mrn", "الرقم الطبي"], ["specialty", "التخصص"], ["consultant", "الاستشاري"], ["diagnoses", "التشخيص"], ["procedures", "العملية"], ["procClasses", "تصنيف العملية"], ["room", "الغرفة"], ["anesthesiaType", "نوع التخدير"], ["finance", "المعاملة المالية"], ["from", "قادم من"], ["to", "خروج إلى"], ["status", "الحالة"], ["postponeReason", "سبب التأجيل"], ["postponedBy", "من قام بالتأجيل"]];
+    const cols = [["date", "اليوم"], ["time", "الوقت"], ["patientName", "اسم المريض"], ["gender", "النوع"], ["mrn", "الرقم الطبي"], ["specialty", "التخصص"], ["consultant", "الاستشاري"], ["diagnoses", "التشخيص"], ["procedures", "العملية"], ["procClasses", "تصنيف العملية"], ["room", "الغرفة"], ["anesthesiaType", "نوع التخدير"], ["finance", "المعاملة المالية"], ["from", "قادم من"], ["to", "خروج إلى"], ["status", "الحالة"], ["postponeReason", "سبب التأجيل"], ["postponedBy", "من قام بالتأجيل"]];
     return printTable(`سجل العمليات — ${settings.hospitalName}`, `من ${fmtDate(listF.from)} إلى ${fmtDate(listF.to)} — ${rows.length} سجل${listF.specialtyId ? ` — قسم ${settings.specialties.find((x) => x.id === listF.specialtyId)?.name || ""}` : ""}`, rows, cols, listF.specialtyId);
   }
   if (d.act === "print-daily") return renderDaily.print();
@@ -2756,6 +2783,19 @@ document.addEventListener("submit", async (e) => {
 });
 document.addEventListener("input", (e) => {
   const t = e.target;
+  if (t.dataset.num) {
+    const clean = t.dataset.num === "dec" ? decimalOnly : digitsOnly;
+    const pos = t.selectionStart ?? t.value.length;
+    const keep = clean(t.value.slice(0, pos)).length;
+    const v = clean(t.value);
+    if (v !== t.value) {
+      t.value = v;
+      try {
+        t.setSelectionRange(keep, keep);
+      } catch (_) {
+      }
+    }
+  }
   if (t.dataset.field) {
     form[t.dataset.field] = t.value;
     return;
