@@ -1301,13 +1301,28 @@ var init_data_local = __esm({
 
 // js/data.js
 init_config();
+var VIEWER_BLOCKED = /* @__PURE__ */ new Set(["addOp", "updateOp", "deleteOp", "addRequest", "updateRequest", "approveRequest", "rejectRequest", "cancelRequest", "deleteRequest", "saveConsultants", "saveSettings", "addLearned", "deleteLearned", "createUser", "updateUser"]);
+function guardViewer(raw) {
+  return new Proxy(raw, {
+    get(target, name, receiver) {
+      const v = Reflect.get(target, name, receiver);
+      if (typeof v === "function" && VIEWER_BLOCKED.has(name)) {
+        return (...args) => {
+          if (typeof user !== "undefined" && user?.role === "viewer") return Promise.reject(new Error("غير مسموح — حسابك للمشاهدة فقط"));
+          return v.apply(target, args);
+        };
+      }
+      return v;
+    }
+  });
+}
 async function loadApi() {
   if (firebaseConfig.apiKey) {
     const m2 = await Promise.resolve().then(() => (init_data_firebase(), data_firebase_exports));
-    return m2.createFirebaseApi();
+    return guardViewer(await m2.createFirebaseApi());
   }
   const m = await Promise.resolve().then(() => (init_data_local(), data_local_exports));
-  return m.localApi;
+  return guardViewer(m.localApi);
 }
 
 // js/app.js
@@ -1346,9 +1361,10 @@ var opt = (v, label, sel) => `<option value="${esc(v)}"${sel ? " selected" : ""}
 var can = (p) => user && (user.role === "admin" || !!user.perms?.[p]);
 var isAdmin2 = () => user?.role === "admin";
 var isRequester = () => user?.role === "requester";
+var isViewer = () => user?.role === "viewer";
 var isDeptManager2 = () => isRequester() && !!user?.perms?.deptManager;
-var canApprove2 = () => isAdmin2() || !isRequester() && !!user?.perms?.approve;
-var canUpdateStatus2 = () => isAdmin2() || !isRequester() && !!user?.perms?.updateStatus;
+var canApprove2 = () => isAdmin2() || !isRequester() && !isViewer() && !!user?.perms?.approve;
+var canUpdateStatus2 = () => isAdmin2() || !isRequester() && !isViewer() && !!user?.perms?.updateStatus;
 var fmtDT = (iso) => {
   if (!iso) return "";
   const { date, time } = splitLocal(iso);
@@ -1523,6 +1539,11 @@ function tabs() {
     if (isDeptManager2()) r.push(["deptusers", "مستخدمي القسم"]);
     return r;
   }
+  if (isViewer()) {
+    const v = [["list", "القائمة"], ["daily", "لستة اليوم"]];
+    if (can("dashboard")) v.push(["dash", "الإحصائيات"]);
+    return v;
+  }
   const t = [["entry", editingId ? editingOrig?.status === "scheduled" ? "تسجيل التنفيذ" : "تعديل عملية" : "تسجيل عملية"], ["list", "القائمة"], ["daily", "لستة اليوم"]];
   if (canApprove2()) t.push(["requests", `طلبات العمليات${pendingCount ? ` (${pendingCount})` : ""}`]);
   if (view === "req") t.push(["req", editingReqId ? "تعديل طلب" : "طلب جديد"]);
@@ -1537,7 +1558,7 @@ function renderShell() {
   <header class="top">
     <div class="top-row">
       <h1>إدارة العمليات <span class="sub" style="color:#cfe6ee">${esc(settings.hospitalName)}</span></h1>
-      <span class="who">${esc(user.name)}${isAdmin2() ? " (أدمن)" : isRequester() ? ` (${esc(specName(user.deptId))})` : ""}</span>
+      <span class="who">${esc(user.name)}${isAdmin2() ? " (أدمن)" : isViewer() ? " (مشاهدة)" : isRequester() ? ` (${esc(specName(user.deptId))})` : ""}</span>
       <button class="ghost" data-act="pwd">كلمة المرور</button>
       <button class="ghost" data-act="logout">خروج</button>
     </div>
@@ -1559,6 +1580,7 @@ async function refreshPending() {
   }
 }
 async function go(v) {
+  if (isViewer() && !tabs().some((t) => t[0] === v)) v = "list";
   if (form?._kind === "op") forms.op = form;
   if (form?._kind === "req") forms.req = form;
   if (v !== "entry" && editingId) {
@@ -2239,11 +2261,12 @@ async function renderUsers() {
     <td><select data-urole="${u.uid}">${ROLE_OPTS(u.role)}</select></td>
     <td>${u.role === "requester" ? `<select data-udept="${u.uid}">${opt("", "— اختر —", !u.deptId)}${settings.specialties.map((x) => opt(x.id, x.name, x.id === u.deptId)).join("")}</select>` : '<span class="sub">—</span>'}</td>
     ${PERM_LIST.map(([p]) => {
-    const applies = u.role === "admin" ? false : u.role === "requester" ? p === "deptManager" : p !== "deptManager";
-    return `<td><input type="checkbox" data-uperm="${u.uid}" data-p="${p}" ${u.role === "admin" || applies && u.perms?.[p] ? "checked" : ""} ${applies ? "" : "disabled"}></td>`;
+    const applies = u.role === "admin" ? false : u.role === "requester" ? p === "deptManager" : u.role === "viewer" ? p === "dashboard" || p === "export" : p !== "deptManager";
+    return `<td><input type="checkbox" data-uperm="${u.uid}" data-p="${p}" ${u.role === "admin" || u.role === "viewer" && p === "viewAll" || applies && u.perms?.[p] ? "checked" : ""} ${applies ? "" : "disabled"}></td>`;
   }).join("")}
     <td><input type="checkbox" data-uactive="${u.uid}" ${u.active ? "checked" : ""}></td></tr>`).join("")}</tbody></table></div>
   <p class="hint"><b>مقدّم طلبات:</b> يدخل على صفحة طلب العمليات لقسمه فقط. <b>مسؤول قسم:</b> مقدّم طلبات يقدر كمان يضيف ويوقف حسابات مقدّمي الطلبات في قسمه. <b>الاعتماد:</b> يعتمد أو يرفض الطلبات. <b>تحديث الحالة:</b> يسجّل تنفيذ العمليات المجدولة (تمت / تأجيل).</p>
+  <p class="hint"><b>مشاهد:</b> يشوف القائمة ولستة اليوم وحالة كل عملية فقط، ولا يقدر يضيف أو يعدّل أو يحذف أي حاجة. الإحصائيات والتصدير بتظهر له لو فعّلتهم.</p>
   <p class="hint">المستخدم العادي يضيف عمليات فقط ولا يعدّل ولا يحذف. لا يمكن تغيير كلمة مرور مستخدم آخر — كل مستخدم يغيّر كلمته من زر "كلمة المرور"، ولو نسيها: أوقف الحساب وأنشئ له اسم مستخدم جديد.</p>
   <h4 style="margin:16px 0 8px">إضافة مستخدم</h4>
   <form id="user-add" class="grid">
@@ -2266,7 +2289,7 @@ var PERM_LIST = [
   ["updateStatus", "تحديث الحالة"],
   ["deptManager", "مسؤول قسم"]
 ];
-var ROLE_OPTS = (r) => opt("user", "مستخدم", r === "user") + opt("requester", "مقدّم طلبات", r === "requester") + opt("admin", "أدمن", r === "admin");
+var ROLE_OPTS = (r) => opt("user", "مستخدم", r === "user") + opt("requester", "مقدّم طلبات", r === "requester") + opt("viewer", "مشاهد (عرض فقط)", r === "viewer") + opt("admin", "أدمن", r === "admin");
 function renderReqForm() {
   const s = spec(), c = cat(), f = finObj();
   if (formErrors.length) formErrors = validateRequest(cleanRequest(form, settings), settings, Date.now(), editingReqOrig?.scheduledAt);
@@ -2772,6 +2795,9 @@ document.addEventListener("submit", async (e) => {
         for (const p of ALL_PERMS) if (p !== "deptManager") perms[p] = false;
       }
       if (d.role !== "requester") perms.deptManager = false;
+      if (d.role === "viewer") {
+        for (const p of ALL_PERMS) perms[p] = p === "viewAll" || (p === "dashboard" || p === "export") && !!d[p];
+      }
       await api.createUser({ username: d.username, password: d.password, name: d.name, role: d.role, deptId: d.role === "requester" ? d.deptId : "", perms });
       toast("تمت إضافة المستخدم");
       renderUsers();
@@ -2897,9 +2923,9 @@ document.addEventListener("change", async (e) => {
   if (uid2) {
     const u = usersCache.find((x) => x.uid === uid2);
     let patch;
-    if (t.dataset.urole) patch = { role: t.value, perms: noPerms(), ...t.value === "requester" ? {} : { deptId: "" } };
+    if (t.dataset.urole) patch = { role: t.value, perms: t.value === "viewer" ? { ...noPerms(), viewAll: true } : noPerms(), ...t.value === "requester" ? {} : { deptId: "" } };
     else if (t.dataset.udept) patch = { deptId: t.value };
-    else if (t.dataset.uperm) patch = { perms: { ...noPerms(), ...u.perms, [t.dataset.p]: t.checked } };
+    else if (t.dataset.uperm) patch = { perms: { ...noPerms(), ...u.perms, ...u.role === "viewer" ? { viewAll: true } : {}, [t.dataset.p]: t.checked } };
     else patch = { active: t.checked };
     try {
       await api.updateUser(uid2, patch);
